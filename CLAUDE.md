@@ -12,6 +12,7 @@ Quick reminders:
   `.claude/skills/openspec/SKILL.md` workflow; run `npm run specs:validate` before finishing.
 - Never let agents push, open/merge PRs or deploy: those tools stay out of `ALLOWED_TOOLS` in
   `server/runner.ts`; push and PR creation happen only after owner approval in the office.
-- Track work with a GitHub issue, feature branch and PR that closes the issue; CI must pass
-  (`npm run verify`).
+- Track work with a GitHub issue, feature branch and PR that closes the issue. GitHub Actions is
+  disabled on this repo: run `npm run verify` locally before merging and record the result in the
+  PR checklist; do not add workflow files.
 - Do not edit `vendor/openspec/` (vendored without `.git`).

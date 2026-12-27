@@ -137,3 +137,5 @@ detected by mtime and reloaded.
   team flow without spawning Claude.
 - `npm run check` validates shipped data assets end to end, and `npm run specs:validate` checks
   OpenSpec specs and archived changes.
+- GitHub Actions is disabled on this repository; `npm run verify` runs every check locally and is
+  the required merge gate.
