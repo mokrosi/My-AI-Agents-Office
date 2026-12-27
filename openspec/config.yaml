@@ -1,0 +1,47 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  This project is a virtual office for a coding AI agent team. It is a lean TypeScript rewrite
+  of a business-oriented agents office: every capability must serve software engineering
+  (writing code, tests, review, CI/CD, maintenance) and must not reintroduce business
+  departments or connectors (sales, marketing, finance, email, CRM, etc.).
+
+  Hard constraints for every change:
+  - Write code, tests, configuration and documentation in TypeScript/JavaScript where the
+    runtime allows it; the shared types live in shared/types.ts and are strict (no implicit any,
+    noUncheckedIndexedAccess).
+  - Agents may edit files, run tests and commit on a feature branch. Push, pull request
+    creation, merge and deploy require explicit owner approval in the office; never add git push
+    or gh pr create/merge to the Claude Code tool allowlist.
+  - Do not commit secrets, data/ runtime files, node_modules, dist or local overrides
+    (office.config.local.json, office.agents.local.json).
+  - Specs in openspec/specs/ are the source of truth for observable behaviour. Update the spec
+    first, then the implementation and tests.
+  - The OpenSpec CLI is a devDependency (@fission-ai/openspec); the upstream source snapshot is
+    vendored at vendor/openspec with its git remote removed. Do not edit vendor/openspec.
+  - Out-of-scope for this repo: Electron desktop shell, SQLite persistence, multi-language UI,
+    seasonal skins, external SaaS connectors and MCP integrations.
+
+rules:
+  proposal:
+    - Name every capability using kebab-case and keep capabilities cohesive and behavioural.
+    - State explicitly what is out of scope so business features are not reintroduced.
+  specs:
+    - Every requirement needs at least one testable scenario using WHEN/THEN.
+    - Describe observable behaviour, not internal function names or library details.
+  design:
+    - Call out approval-gate and permission-boundary consequences of the design.
+  tasks:
+    - Include verification tasks for typecheck, unit tests, office checks, build and OpenSpec validation.
+
+operations:
+  apply:
+    guidance:
+      - Run typecheck, tests, check and build after changing server or shared code.
+      - Keep the approval gate intact; add or update tests when behaviour changes.
+  archive:
+    guidance:
+      - Confirm the spec delta matches the implemented behaviour before archiving.
+
+# Per-operation guidance (advisory)

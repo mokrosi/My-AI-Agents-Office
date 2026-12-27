@@ -1,0 +1,40 @@
+{
+  "routines": [
+    {
+      "id": "flake-triage",
+      "dept": "quality",
+      "agent": "e2e",
+      "title": "Triage flaky tests and report the unstable ones",
+      "text": "Run the test suite twice. Identify tests that fail intermittently or depend on timing, network or shared state. For each flaky test, explain the likely cause and propose the smallest deterministic fix. Do not change behaviour outside tests.",
+      "when": { "kind": "daily", "at": "07:00" },
+      "needsOk": false
+    },
+    {
+      "id": "pr-review-round",
+      "dept": "review",
+      "agent": "reviewlead",
+      "title": "Review open pull requests against the review checklist",
+      "text": "List the repository's open pull requests with `gh pr list`. For the oldest unreviewed PR, review the diff against the review checklist in the engineering handbook and post a concise blocking / non-blocking summary.",
+      "when": { "kind": "weekdays", "at": "10:00" },
+      "needsOk": false
+    },
+    {
+      "id": "dependency-audit",
+      "dept": "maintenance",
+      "agent": "maintlead",
+      "title": "Audit dependencies for outdated and vulnerable packages",
+      "text": "Check the project's dependencies for security advisories and outdated packages. Apply safe patch and minor updates, run the test suite and summarise every change. Leave major upgrades as recommendations.",
+      "when": { "kind": "weekly", "days": [1], "at": "09:00" },
+      "needsOk": true
+    },
+    {
+      "id": "docs-drift-check",
+      "dept": "maintenance",
+      "agent": "docs",
+      "title": "Check README and docs against the current code",
+      "text": "Compare the README, API docs and setup instructions with the current code. Report every inaccurate or missing instruction and fix the documentation in place.",
+      "when": { "kind": "weekly", "days": [5], "at": "16:00" },
+      "needsOk": false
+    }
+  ]
+}
