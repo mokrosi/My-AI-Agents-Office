@@ -1,8 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { Agent, AgentStatus, DepartmentId } from '../../shared/types.ts';
-import { DEPARTMENTS } from '../departments.ts';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Crown, Minus, Plus, RotateCcw } from 'lucide-react';
+import type { Agent, AgentRunStatus, AgentStatus, DepartmentId } from '../../shared/types.ts';
+import { DEPARTMENTS, departmentColor, departmentLabel } from '../departments.ts';
+import { agentDisplayName, statusLabel } from '../format.ts';
+import { createClawd, type ClawdRig } from './Clawd.ts';
+import { computeLayout, POD_ZONES, ROOM, STATUS_COLORS, STATUS_SCREEN, type PodZone, type SeatLayout } from '../office/layout.ts';
+import { makeCodeTexture } from '../office/textures.ts';
+import { buildRoom } from '../office/buildRoom.ts';
 
 interface Props {
   agents: Agent[];
@@ -11,442 +19,626 @@ interface Props {
   onSelect: (id: string | null) => void;
 }
 
-const POD_ORIGINS: Record<DepartmentId, [number, number]> = {
-  engineering: [-10.5, -6],
-  quality: [0, -6],
-  review: [10.5, -6],
-  devops: [-5.5, 6.5],
-  maintenance: [5.5, 6.5],
-};
+const TARGET = new THREE.Vector3(0.1, 1.5, 0.1);
+const VIEW_DIR = new THREE.Vector3(1, 1.12, 1.28).normalize();
+const INITIAL_ZOOM = 1;
 
-const STATUS_COLORS: Record<string, number> = {
-  idle: 0x5b667a,
-  thinking: 0x4f8cff,
-  working: 0x2fbf71,
-  waiting: 0xf2a93b,
-  error: 0xff5c5c,
-};
-
-function makeLabel(text: string, color = '#e8eefc', fontSize = 40): THREE.Sprite {
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d')!;
-  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  const width = Math.ceil(ctx.measureText(text).width) + 36;
-  canvas.width = width;
-  canvas.height = fontSize + 28;
-  const c = canvas.getContext('2d')!;
-  c.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-  c.fillStyle = 'rgba(10, 15, 28, 0.82)';
-  const r = 14;
-  const w = canvas.width;
-  const h = canvas.height;
-  c.beginPath();
-  c.moveTo(r, 0);
-  c.lineTo(w - r, 0);
-  c.quadraticCurveTo(w, 0, w, r);
-  c.lineTo(w, h - r);
-  c.quadraticCurveTo(w, h, w - r, h);
-  c.lineTo(r, h);
-  c.quadraticCurveTo(0, h, 0, h - r);
-  c.lineTo(0, r);
-  c.quadraticCurveTo(0, 0, r, 0);
-  c.closePath();
-  c.fill();
-  c.fillStyle = color;
-  c.textBaseline = 'middle';
-  c.textAlign = 'center';
-  c.fillText(text, w / 2, h / 2 + 2);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false });
-  const sprite = new THREE.Sprite(material);
-  const scale = 0.011;
-  sprite.scale.set(w * scale, h * scale, 1);
-  return sprite;
+interface SeatRuntime {
+  seat: SeatLayout;
+  rig: ClawdRig;
+  screenMat: THREE.MeshBasicMaterial;
+  ring: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  selectRing: THREE.Mesh;
+  hoverRing: THREE.Mesh;
+  label: HTMLButtonElement | null;
 }
 
-interface DeskRefs {
-  group: THREE.Group;
-  ring: THREE.Mesh;
-  ringMat: THREE.MeshStandardMaterial;
-  monitorMat: THREE.MeshStandardMaterial;
-  label: THREE.Sprite;
-  phase: number;
-  baseY: number;
+function roundedBoxGeo(w: number, h: number, d: number, r: number): RoundedBoxGeometry {
+  return new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.48));
 }
 
 export default function OfficeScene({ agents, statuses, selectedId, onSelect }: Props) {
-  const mountRef = useRef<HTMLDivElement | null>(null);
-  const statusRef = useRef(statuses);
+  const seats = useMemo(() => computeLayout(agents), [agents]);
+  const agentKey = useMemo(() => seats.map((s) => `${s.agent.id}:${s.agent.department}:${s.agent.lead ? 1 : 0}`).join('|'), [seats]);
+
+  const mountRef = useRef<HTMLDivElement>(null);
+  const labelsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const podRefs = useRef<Map<DepartmentId, HTMLButtonElement>>(new Map());
+  const statusesRef = useRef(statuses);
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
-  const desksRef = useRef(new Map<string, DeskRefs>());
-  const rebuildRef = useRef<(() => void) | null>(null);
+  const hoveredRef = useRef<string | null>(null);
+  const apiRef = useRef<{ reset: () => void; zoom: (factor: number) => void } | null>(null);
 
-  statusRef.current = statuses;
-  selectedRef.current = selectedId;
-  onSelectRef.current = onSelect;
+  useEffect(() => {
+    statusesRef.current = statuses;
+    selectedRef.current = selectedId;
+    onSelectRef.current = onSelect;
+  }, [statuses, selectedId, onSelect]);
 
-  // Build the scene once; desks are rebuilt when the roster changes.
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0f1c);
-    scene.fog = new THREE.Fog(0x0a0f1c, 42, 78);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    mount.appendChild(renderer.domElement);
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-
-    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 200);
-    const VIEW = 25;
-    const updateSize = (): void => {
-      const w = Math.max(1, mount.clientWidth);
-      const h = Math.max(1, mount.clientHeight);
-      renderer.setSize(w, h, false);
-      const aspect = w / h;
-      camera.left = (-VIEW * aspect) / 2;
-      camera.right = (VIEW * aspect) / 2;
-      camera.top = VIEW / 2;
-      camera.bottom = -VIEW / 2;
-      camera.updateProjectionMatrix();
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let reducedMotion = motionQuery.matches;
+    const onMotionChange = (): void => {
+      reducedMotion = motionQuery.matches;
     };
-    updateSize();
+    motionQuery.addEventListener('change', onMotionChange);
 
-    camera.position.set(20, 22, 20);
-    camera.lookAt(0, 0, 0);
+    // ---------- Renderer, scene, environment ----------
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.domElement.setAttribute('aria-hidden', 'true');
+    mount.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new RoomEnvironment();
+    const envTarget = pmrem.fromScene(envScene, 0.04);
+    scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.22;
+    pmrem.dispose();
+    envScene.dispose?.();
+
+    const roomUpdate = buildRoom(scene);
+
+    // ---------- Camera & controls ----------
+    const camera = new THREE.OrthographicCamera(-14, 14, 9, -9, 0.1, 240);
+    camera.position.copy(TARGET).addScaledVector(VIEW_DIR, 70);
+    camera.lookAt(TARGET);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0, 0);
+    controls.target.copy(TARGET);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.minZoom = 0.6;
-    controls.maxZoom = 2.6;
-    controls.minPolarAngle = 0.55;
+    controls.dampingFactor = 0.085;
+    controls.enablePan = false;
+    controls.rotateSpeed = 0.62;
+    controls.zoomSpeed = 0.85;
+    controls.minZoom = 0.72;
+    controls.maxZoom = 2.8;
+    controls.minPolarAngle = 0.52;
     controls.maxPolarAngle = 1.3;
-    controls.enablePan = true;
-    controls.update();
 
-    scene.add(new THREE.AmbientLight(0xbfd4ff, 1.5));
-    const key = new THREE.DirectionalLight(0xffffff, 2.0);
-    key.position.set(14, 26, 10);
-    scene.add(key);
-    const fill = new THREE.DirectionalLight(0x4f8cff, 0.6);
-    fill.position.set(-16, 12, -12);
-    scene.add(fill);
+    const fitBounds = (): void => {
+      const w = mount.clientWidth;
+      const h = mount.clientHeight;
+      if (!w || !h) return;
+      const aspect = w / h;
+      camera.updateMatrixWorld(true);
+      const inv = camera.matrixWorld.clone().invert();
+      const hw = ROOM.halfW + 1.3;
+      const hd = ROOM.halfD + 0.9;
+      const top = ROOM.wallH + 0.65;
+      const pts: [number, number, number][] = [];
+      for (const x of [-hw, hw]) for (const y of [-0.95, top]) for (const z of [-hd, hd]) pts.push([x, y, z]);
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      const v = new THREE.Vector3();
+      for (const [x, y, z] of pts) {
+        v.set(x, y, z).sub(TARGET).applyMatrix4(inv);
+        minX = Math.min(minX, v.x);
+        maxX = Math.max(maxX, v.x);
+        minY = Math.min(minY, v.y);
+        maxY = Math.max(maxY, v.y);
+      }
+      const halfW = (maxX - minX) / 2;
+      const halfH = (maxY - minY) / 2;
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const pad = 1.04;
+      const needH = Math.max(halfH, halfW / aspect) * pad;
+      const needW = needH * aspect;
+      camera.left = cx - needW;
+      camera.right = cx + needW;
+      camera.top = cy + needH;
+      camera.bottom = cy - needH;
+      camera.updateProjectionMatrix();
+    };
 
-    // Floor
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x0f1628, roughness: 0.95, metalness: 0.05 });
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(35, 0.3, 26), floorMat);
-    floor.position.y = -0.15;
-    floor.userData.floor = true;
-    scene.add(floor);
-    const grid = new THREE.GridHelper(34, 34, 0x1e2b47, 0x172238);
-    grid.position.y = 0.01;
-    scene.add(grid);
+    const resize = (): void => {
+      const w = mount.clientWidth;
+      const h = mount.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      fitBounds();
+    };
 
-    // Pod zones
-    for (const dept of DEPARTMENTS) {
-      const [px, pz] = POD_ORIGINS[dept.id];
-      const zone = new THREE.Mesh(
-        new THREE.BoxGeometry(9.6, 0.08, 8.0),
-        new THREE.MeshStandardMaterial({ color: new THREE.Color(dept.color), transparent: true, opacity: 0.12, roughness: 1 }),
+    fitBounds();
+    resize();
+
+    const resetView = (): void => {
+      camera.position.copy(TARGET).addScaledVector(VIEW_DIR, 70);
+      camera.up.set(0, 1, 0);
+      camera.zoom = INITIAL_ZOOM;
+      controls.target.copy(TARGET);
+      camera.lookAt(TARGET);
+      controls.update();
+      fitBounds();
+      renderer.render(scene, camera);
+    };
+
+    const zoomBy = (factor: number): void => {
+      camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
+      camera.updateProjectionMatrix();
+      renderer.render(scene, camera);
+    };
+    apiRef.current = { reset: resetView, zoom: zoomBy };
+
+    // ---------- Seats, desks, Clawds ----------
+    const codeTex = makeCodeTexture();
+    const seatMats = {
+      desk: new THREE.MeshStandardMaterial({ color: 0xcb9863, roughness: 0.66 }),
+      deskDark: new THREE.MeshStandardMaterial({ color: 0x93663f, roughness: 0.74 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x1d212c, roughness: 0.5, metalness: 0.35 }),
+      black: new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.6, metalness: 0.15 }),
+      cream: new THREE.MeshStandardMaterial({ color: 0xf0e7d8, roughness: 0.7 }),
+      clay: new THREE.MeshStandardMaterial({ color: 0xd97757, roughness: 0.65 }),
+      brass: new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.35, metalness: 0.65 }),
+      leaf: new THREE.MeshStandardMaterial({ color: 0x5c9a56, roughness: 0.86 }),
+      pot: new THREE.MeshStandardMaterial({ color: 0xa9664b, roughness: 0.8 }),
+    };
+    const mugMats = [seatMats.cream, seatMats.clay, seatMats.brass];
+    const pickRoots: THREE.Group[] = [];
+    const runtimes: SeatRuntime[] = [];
+    const ringGeo = new THREE.RingGeometry(0.94, 1.05, 48);
+    const selectGeo = new THREE.RingGeometry(1.15, 1.22, 56);
+    const hoverGeo = new THREE.RingGeometry(1.07, 1.13, 56);
+    const mugGeo = new THREE.CylinderGeometry(0.062, 0.054, 0.11, 14);
+
+    for (const seat of seats) {
+      const root = new THREE.Group();
+      root.name = `seat-${seat.agent.id}`;
+      root.position.set(seat.x, 0, seat.z);
+      root.userData.agentId = seat.agent.id;
+
+      const deskTop = new THREE.Mesh(roundedBoxGeo(2.2, 0.11, 1.14, 0.045), seatMats.desk);
+      deskTop.position.set(0, 0.8, 0);
+      deskTop.castShadow = true;
+      deskTop.receiveShadow = true;
+      root.add(deskTop);
+
+      for (const lx of [-0.97, 0.97]) {
+        for (const lz of [-0.45, 0.45]) {
+          const leg = new THREE.Mesh(roundedBoxGeo(0.09, 0.78, 0.09, 0.025), seatMats.dark);
+          leg.position.set(lx, 0.39, lz);
+          leg.castShadow = true;
+          root.add(leg);
+        }
+      }
+      const drawer = new THREE.Mesh(roundedBoxGeo(0.56, 0.42, 0.96, 0.04), seatMats.deskDark);
+      drawer.position.set(0.76, 0.56, 0);
+      drawer.castShadow = true;
+      drawer.receiveShadow = true;
+      root.add(drawer);
+      const handle = new THREE.Mesh(roundedBoxGeo(0.28, 0.035, 0.04, 0.012), seatMats.brass);
+      handle.position.set(0.76, 0.64, 0.5);
+      root.add(handle);
+
+      // Monitor (faces +z, toward the camera and the Clawd standing in front of it)
+      const base = new THREE.Mesh(roundedBoxGeo(0.42, 0.035, 0.24, 0.015), seatMats.black);
+      base.position.set(0, 0.872, -0.16);
+      root.add(base);
+      const neck = new THREE.Mesh(roundedBoxGeo(0.09, 0.3, 0.06, 0.02), seatMats.dark);
+      neck.position.set(0, 1.0, -0.2);
+      neck.castShadow = true;
+      root.add(neck);
+      const monitor = new THREE.Mesh(roundedBoxGeo(1.1, 0.64, 0.075, 0.035), seatMats.black);
+      monitor.position.set(0, 1.3, -0.2);
+      monitor.castShadow = true;
+      root.add(monitor);
+      const screenMat = new THREE.MeshBasicMaterial({ map: codeTex, color: STATUS_SCREEN.idle, toneMapped: false });
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.52), screenMat);
+      screen.position.set(0, 1.3, -0.155);
+      root.add(screen);
+
+      const keyboard = new THREE.Mesh(roundedBoxGeo(0.72, 0.035, 0.22, 0.015), seatMats.dark);
+      keyboard.position.set(0, 0.873, 0.27);
+      root.add(keyboard);
+      const mouse = new THREE.Mesh(roundedBoxGeo(0.12, 0.035, 0.17, 0.02), seatMats.black);
+      mouse.position.set(0.5, 0.873, 0.27);
+      root.add(mouse);
+      const mug = new THREE.Mesh(mugGeo, mugMats[seat.index % mugMats.length] ?? seatMats.clay);
+      mug.position.set(-0.74, 0.915, 0.26);
+      mug.castShadow = true;
+      root.add(mug);
+      const notebook = new THREE.Mesh(roundedBoxGeo(0.3, 0.025, 0.22, 0.012), seatMats.cream);
+      notebook.position.set(-0.46, 0.868, 0.02);
+      notebook.rotation.y = 0.18;
+      root.add(notebook);
+
+      // A tiny desk succulent on every third desk
+      if (seat.index % 3 === 0) {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.1, 12), seatMats.pot);
+        pot.position.set(-0.88, 0.905, -0.3);
+        pot.castShadow = true;
+        root.add(pot);
+        const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.095, 1), seatMats.leaf);
+        leaf.position.set(-0.88, 1.0, -0.3);
+        leaf.castShadow = true;
+        root.add(leaf);
+      }
+
+      // Clawd stands in front of the desk, turned slightly toward the camera
+      const rig = createClawd({ color: departmentColor(seat.agent.department), lead: seat.agent.lead });
+      rig.group.position.set(0, 0.035, 0.98);
+      rig.group.scale.setScalar(1.45);
+      rig.group.rotation.y = 0.2;
+      root.add(rig.group);
+
+      // Floor rings: status, hover, selection
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: STATUS_COLORS.idle,
+        transparent: true,
+        opacity: 0.4,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(0, 0.075, 0.98);
+      root.add(ring);
+
+      const hoverRing = new THREE.Mesh(
+        hoverGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }),
       );
-      zone.position.set(px, 0.04, pz);
-      zone.userData.floor = true;
-      scene.add(zone);
-      const edge = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.BoxGeometry(9.6, 0.1, 8.0)),
-        new THREE.LineBasicMaterial({ color: new THREE.Color(dept.color), transparent: true, opacity: 0.55 }),
+      hoverRing.rotation.x = -Math.PI / 2;
+      hoverRing.position.set(0, 0.079, 0.98);
+      hoverRing.visible = false;
+      root.add(hoverRing);
+
+      const selectRing = new THREE.Mesh(
+        selectGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf0a177, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }),
       );
-      edge.position.copy(zone.position);
-      scene.add(edge);
-      const label = makeLabel(dept.label.toUpperCase(), dept.color, 46);
-      label.position.set(px, 3.4, pz - 3.6);
-      label.scale.multiplyScalar(1.15);
-      scene.add(label);
+      selectRing.rotation.x = -Math.PI / 2;
+      selectRing.position.set(0, 0.083, 0.98);
+      selectRing.visible = false;
+      root.add(selectRing);
+
+      scene.add(root);
+      pickRoots.push(root);
+      runtimes.push({
+        seat,
+        rig,
+        screenMat,
+        ring,
+        ringMat,
+        selectRing,
+        hoverRing,
+        label: labelsRef.current.get(seat.agent.id) ?? null,
+      });
     }
 
-    // Central meeting area
-    const table = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.12, 24), new THREE.MeshStandardMaterial({ color: 0x263248, roughness: 0.7 }));
-    table.position.set(0, 0.9, 0.2);
-    scene.add(table);
-    const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 0.9, 12), new THREE.MeshStandardMaterial({ color: 0x1b2436 }));
-    tableLeg.position.set(0, 0.45, 0.2);
-    scene.add(tableLeg);
-
-    // Server rack (devops corner)
-    const rack = new THREE.Mesh(new THREE.BoxGeometry(0.9, 2.0, 0.8), new THREE.MeshStandardMaterial({ color: 0x1c2740, roughness: 0.5 }));
-    rack.position.set(15.2, 1.0, 9.6);
-    scene.add(rack);
-    const rackLights = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.82), new THREE.MeshStandardMaterial({ color: 0x2fbf71, emissive: 0x2fbf71, emissiveIntensity: 1.6 }));
-    rackLights.position.set(15.2, 1.55, 9.6);
-    scene.add(rackLights);
-
-    const desks = new Map<string, DeskRefs>();
-
-    const buildDesks = (): void => {
-      for (const d of desks.values()) {
-        scene.remove(d.group);
-        d.group.traverse((obj) => {
-          if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite) {
-            obj.geometry?.dispose?.();
-            const mat = obj.material as THREE.Material | THREE.Material[] | undefined;
-            if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-            else mat?.dispose?.();
-          }
-        });
-      }
-      desks.clear();
-      const byDept = new Map<DepartmentId, Agent[]>();
-      for (const dept of DEPARTMENTS) byDept.set(dept.id, []);
-      for (const agent of agents) byDept.get(agent.department)?.push(agent);
-
-      for (const dept of DEPARTMENTS) {
-        const members = byDept.get(dept.id) ?? [];
-        const ordered = [...members.filter((a) => a.lead), ...members.filter((a) => !a.lead)];
-        const [px, pz] = POD_ORIGINS[dept.id];
-        const deskPositions: [number, number][] = [
-          [-3.0, -1.5],
-          [0, -1.5],
-          [3.0, -1.5],
-          [-1.6, 1.7],
-          [1.6, 1.7],
-        ];
-        ordered.forEach((agent, i) => {
-          const [ox, oz] = deskPositions[i] ?? [0, 0];
-          const x = px + ox;
-          const z = pz + oz;
-          const group = new THREE.Group();
-          group.position.set(x, 0, z);
-
-          const deskMat = new THREE.MeshStandardMaterial({ color: agent.lead ? 0x33415c : 0x263248, roughness: 0.65, metalness: 0.1 });
-          const top = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.12, 1.0), deskMat);
-          top.position.set(0, 0.82, 0);
-          group.add(top);
-          const legMat = new THREE.MeshStandardMaterial({ color: 0x1a2336 });
-          for (const lx of [-0.8, 0.8]) {
-            const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.8, 0.9), legMat);
-            leg.position.set(lx, 0.4, 0);
-            group.add(leg);
-          }
-          const monitorMat = new THREE.MeshStandardMaterial({
-            color: 0x111a2c,
-            emissive: new THREE.Color(dept.color),
-            emissiveIntensity: 0.25,
-            roughness: 0.3,
-          });
-          const monitor = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.5, 0.07), monitorMat);
-          monitor.position.set(0, 1.25, -0.28);
-          monitor.rotation.x = -0.12;
-          group.add(monitor);
-          const stand = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.1), legMat);
-          stand.position.set(0, 0.98, -0.3);
-          group.add(stand);
-
-          // Desk label plate on the front face
-          const plate = makeLabel(agent.name, '#e8eefc', 38);
-          plate.position.set(0, 0.95, 0.56);
-          plate.scale.multiplyScalar(0.62);
-          group.add(plate);
-
-          // Character
-          const char = new THREE.Group();
-          char.position.set(0.95, 0, 1.15);
-          char.rotation.y = -Math.PI / 4;
-          const skin = new THREE.MeshStandardMaterial({ color: 0xf0d3b0, roughness: 0.8 });
-          const shirtColor = new THREE.Color(dept.color);
-          if (agent.lead) shirtColor.offsetHSL(0, 0.05, 0.08);
-          const shirt = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.75 });
-          const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.62, 14), shirt);
-          body.position.y = 0.36;
-          char.add(body);
-          const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 18, 14), skin);
-          head.position.y = 0.88;
-          char.add(head);
-          const hair = new THREE.Mesh(
-            new THREE.SphereGeometry(0.215, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2),
-            new THREE.MeshStandardMaterial({ color: 0x1d2333, roughness: 0.9 }),
-          );
-          hair.position.y = 0.91;
-          char.add(hair);
-          if (agent.lead) {
-            const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.12, 10), new THREE.MeshStandardMaterial({ color: 0xf2c14e, emissive: 0x6b4f0a, emissiveIntensity: 0.4, metalness: 0.6, roughness: 0.3 }));
-            crown.position.y = 1.16;
-            char.add(crown);
-          }
-          char.traverse((obj) => {
-            obj.userData.agentId = agent.id;
-          });
-          group.add(char);
-
-          // Status ring on the floor around the character
-          const ringMat = new THREE.MeshStandardMaterial({
-            color: 0x5b667a,
-            emissive: 0x5b667a,
-            emissiveIntensity: 1.2,
-            transparent: true,
-            opacity: 0.95,
-          });
-          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.045, 10, 32), ringMat);
-          ring.rotation.x = Math.PI / 2;
-          ring.position.set(0.95, 0.06, 1.15);
-          ring.userData.agentId = agent.id;
-          group.add(ring);
-
-          const charLabel = makeLabel(agent.name, '#ffffff', 32);
-          charLabel.position.set(0.95, 1.55, 1.15);
-          charLabel.scale.multiplyScalar(0.55);
-          charLabel.userData.agentId = agent.id;
-          group.add(charLabel);
-
-          scene.add(group);
-          desks.set(agent.id, {
-            group,
-            ring,
-            ringMat,
-            monitorMat,
-            label: charLabel,
-            phase: Math.random() * Math.PI * 2,
-            baseY: 0,
-          });
-          // Store char group for animation lookups.
-          (desks.get(agent.id) as DeskRefs & { char?: THREE.Group }).char = char;
-        });
-      }
-      desksRef.current = desks;
-      applyStatuses();
-    };
-
-    const applyStatuses = (): void => {
-      const statusesNow = statusRef.current;
-      const selected = selectedRef.current;
-      for (const [id, d] of desksRef.current) {
-        const status = statusesNow[id]?.status ?? 'idle';
-        const color = STATUS_COLORS[status] ?? 0x5b667a;
-        d.ringMat.color.setHex(color);
-        d.ringMat.emissive.setHex(color);
-        d.ringMat.emissiveIntensity = status === 'idle' ? 0.6 : 1.5;
-        d.monitorMat.emissiveIntensity = status === 'idle' ? 0.2 : status === 'working' ? 1.3 : status === 'thinking' ? 0.9 : 0.5;
-        const char = (d as DeskRefs & { char?: THREE.Group }).char;
-        if (char) char.visible = true;
-        const isSelected = id === selected;
-        d.ring.scale.setScalar(isSelected ? 1.35 : 1);
-        d.label.material.opacity = isSelected ? 1 : 0.85;
-      }
-    };
-    rebuildRef.current = () => {
-      buildDesks();
-      applyStatuses();
-    };
-    buildDesks();
-
-    // Raycasting for clicks
+    // ---------- Picking ----------
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let downAt: { x: number; y: number } | null = null;
-    const onPointerDown = (e: PointerEvent): void => {
-      downAt = { x: e.clientX, y: e.clientY };
+    const canvas = renderer.domElement;
+
+    const setPointer = (ev: PointerEvent): void => {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((ev.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      pointer.y = -((ev.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
     };
-    const onPointerUp = (e: PointerEvent): void => {
-      if (!downAt) return;
-      const moved = Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y);
-      downAt = null;
-      if (moved > 5) return;
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+    const pickAgent = (): string | null => {
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(scene.children, true);
+      const hits = raycaster.intersectObjects(pickRoots, true);
       for (const hit of hits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj) {
-          const id = obj.userData?.agentId as string | undefined;
-          if (id) {
-            onSelectRef.current(id);
-            return;
-          }
+          const id = obj.userData.agentId as string | undefined;
+          if (id) return id;
           obj = obj.parent;
         }
-        const floorHit = hit.object.userData?.floor === true;
-        if (floorHit) {
-          onSelectRef.current(null);
-          return;
-        }
       }
+      return null;
     };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
 
-    const resizeObserver = new ResizeObserver(() => updateSize());
+    let downX = 0;
+    let downY = 0;
+    let downAt = 0;
+
+    const onPointerDown = (ev: PointerEvent): void => {
+      downX = ev.clientX;
+      downY = ev.clientY;
+      downAt = performance.now();
+    };
+
+    const onPointerUp = (ev: PointerEvent): void => {
+      if (Math.hypot(ev.clientX - downX, ev.clientY - downY) > 6 || performance.now() - downAt > 700) return;
+      setPointer(ev);
+      onSelectRef.current(pickAgent());
+    };
+
+    const onPointerMove = (ev: PointerEvent): void => {
+      if (ev.buttons !== 0) {
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
+      setPointer(ev);
+      const id = pickAgent();
+      hoveredRef.current = id;
+      canvas.style.cursor = id ? 'pointer' : 'grab';
+    };
+
+    const onPointerLeave = (): void => {
+      hoveredRef.current = null;
+      canvas.style.cursor = 'grab';
+    };
+
+    canvas.style.cursor = 'grab';
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerleave', onPointerLeave);
+
+    const resizeObserver = new ResizeObserver(() => resize());
     resizeObserver.observe(mount);
 
+    // ---------- Animation loop ----------
     const clock = new THREE.Clock();
-    let raf = 0;
-    const animate = (): void => {
-      raf = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-      controls.update();
-      for (const [id, d] of desksRef.current) {
-        const status = statusRef.current[id]?.status ?? 'idle';
-        const char = (d as DeskRefs & { char?: THREE.Group }).char;
-        if (char) {
-          const active = status === 'working' || status === 'thinking';
-          char.position.y = active ? Math.abs(Math.sin(t * 5 + d.phase)) * 0.07 : 0;
-          char.rotation.z = active ? Math.sin(t * 4 + d.phase) * 0.04 : 0;
-        }
-        if (status === 'thinking') d.ring.rotation.z = t * 1.8;
-        else if (status === 'waiting') d.ring.scale.setScalar((id === selectedRef.current ? 1.35 : 1) * (1 + Math.sin(t * 5) * 0.12));
-        else if (id !== selectedRef.current) d.ring.scale.setScalar(1);
+    let frame = 0;
+    let disposed = false;
+    const anchor = new THREE.Vector3();
+    const projected = new THREE.Vector3();
+    const sizeCache = new Map<Element, { w: number; h: number }>();
+    interface Rect {
+      left: number;
+      right: number;
+      top: number;
+      bottom: number;
+    }
+    const measure = (el: HTMLElement): { w: number; h: number } => {
+      let s = sizeCache.get(el);
+      if (!s || s.w === 0) {
+        s = { w: el.offsetWidth || 64, h: el.offsetHeight || 18 };
+        sizeCache.set(el, s);
       }
+      return s;
+    };
+
+    /**
+     * Pod tags always stay pinned just behind the back-left edge of their rug. Seat name tags are
+     * revealed one at a time on hover, keyboard focus or selection so the room stays uncluttered.
+     */
+    const updateLabels = (selectedId: string | null, hoveredId: string | null): void => {
+      const w = mount.clientWidth;
+      const h = mount.clientHeight;
+      if (!w || !h) return;
+
+      const podRects: Rect[] = [];
+      for (const zone of POD_ZONES) {
+        const el = podRefs.current.get(zone.id);
+        if (!el) continue;
+        anchor.set(zone.cx - zone.w / 2 + 0.75, 0.4, zone.cz - zone.d / 2 - 0.42);
+        projected.copy(anchor).project(camera);
+        const x = (projected.x * 0.5 + 0.5) * w;
+        const y = (-projected.y * 0.5 + 0.5) * h;
+        const { w: pw, h: ph } = measure(el);
+        podRects.push({ left: x - pw / 2 - 4, right: x + pw / 2 + 4, top: y - ph / 2 - 4, bottom: y + ph / 2 + 4 });
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      }
+
+      const active = document.activeElement;
+      const selected = runtimes.find((rt) => rt.seat.agent.id === selectedId);
+      const shown = runtimes
+        .map((rt) => {
+          const id = rt.seat.agent.id;
+          const el = rt.label ?? labelsRef.current.get(id) ?? null;
+          rt.label = el;
+          if (!el) return null;
+          const show =
+            id === selectedId ||
+            id === hoveredId ||
+            el === active ||
+            (rt === selected && selectedId !== null && !hoveredId);
+          el.dataset.show = show ? 'true' : 'false';
+          return show ? { rt, el } : null;
+        })
+        .filter((p): p is { rt: SeatRuntime; el: HTMLButtonElement } => p !== null)
+        // Hovered/focused first, selected last so the selected tag wins the top-most spot.
+        .sort((a, b) => Number(a.rt.seat.agent.id === selectedId) - Number(b.rt.seat.agent.id === selectedId));
+
+      const placed = [...podRects];
+      for (const { rt, el } of shown) {
+        anchor.set(rt.seat.x, 2.0, rt.seat.clawdZ);
+        projected.copy(anchor).project(camera);
+        const x = (projected.x * 0.5 + 0.5) * w;
+        let bottom = (-projected.y * 0.5 + 0.5) * h - 5;
+        const { w: lw, h: lh } = measure(el);
+        const left = x - lw / 2 - 3;
+        const right = x + lw / 2 + 3;
+        for (let pass = 0; pass < 8; pass++) {
+          let blockedTop: number | null = null;
+          const top = bottom - lh - 3;
+          for (const r of placed) {
+            if (right <= r.left || left >= r.right) continue;
+            if (top < r.bottom && bottom > r.top) blockedTop = blockedTop === null ? r.top : Math.min(blockedTop, r.top);
+          }
+          if (blockedTop === null) break;
+          bottom = blockedTop - 3;
+        }
+        placed.push({ left, right, top: bottom - lh - 3, bottom });
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${bottom.toFixed(1)}px, 0) translate(-50%, -100%)`;
+      }
+    };
+
+    const tick = (): void => {
+      if (disposed) return;
+      frame = requestAnimationFrame(tick);
+      const delta = Math.min(clock.getDelta(), 0.05);
+      const time = clock.elapsedTime;
+      void delta;
+      controls.update();
+      roomUpdate(time);
+
+      const selected = selectedRef.current;
+      const hovered = hoveredRef.current;
+      const animTime = reducedMotion ? time * 0.35 : time;
+
+      for (const rt of runtimes) {
+        const id = rt.seat.agent.id;
+        const status: AgentRunStatus = statusesRef.current[id]?.status ?? 'idle';
+        const isSelected = selected === id;
+        const isHovered = hovered === id;
+
+        rt.rig.update({ status, time, phase: rt.seat.phase, reducedMotion, selected: isSelected, hovered: isHovered });
+
+        rt.screenMat.color.setHex(STATUS_SCREEN[status]);
+        rt.ringMat.color.setHex(STATUS_COLORS[status]);
+        const pulse = 0.5 + 0.5 * Math.sin(animTime * 3.4 + rt.seat.phase);
+        switch (status) {
+          case 'working':
+            rt.ring.scale.setScalar(1 + 0.07 * pulse);
+            rt.ringMat.opacity = 0.62 + 0.32 * pulse;
+            break;
+          case 'thinking':
+            rt.ring.scale.setScalar(1 + 0.04 * pulse);
+            rt.ringMat.opacity = 0.5 + 0.32 * pulse;
+            break;
+          case 'waiting':
+            rt.ring.scale.setScalar(1 + 0.13 * pulse);
+            rt.ringMat.opacity = 0.55 + 0.4 * pulse;
+            break;
+          case 'error':
+            rt.ring.scale.setScalar(1);
+            rt.ringMat.opacity = 0.35 + 0.55 * Math.abs(Math.sin(animTime * 8 + rt.seat.phase));
+            break;
+          default:
+            rt.ring.scale.setScalar(1);
+            rt.ringMat.opacity = 0.34;
+        }
+        rt.selectRing.visible = isSelected;
+        rt.selectRing.rotation.z = animTime * 0.4;
+        rt.hoverRing.visible = isHovered && !isSelected;
+      }
+
+      updateLabels(selected, hovered);
       renderer.render(scene, camera);
     };
-    animate();
+
+    tick();
 
     return () => {
-      cancelAnimationFrame(raf);
+      disposed = true;
+      cancelAnimationFrame(frame);
       resizeObserver.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      motionQuery.removeEventListener('change', onMotionChange);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
-      for (const d of desks.values()) {
-        d.group.traverse((obj) => {
-          if (obj instanceof THREE.Mesh || obj instanceof THREE.Sprite) {
-            obj.geometry?.dispose?.();
-            const mat = obj.material as THREE.Material | THREE.Material[] | undefined;
-            if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-            else mat?.dispose?.();
+      apiRef.current = null;
+      for (const rt of runtimes) rt.rig.dispose();
+      scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          const mat = obj.material;
+          const mats = Array.isArray(mat) ? mat : [mat];
+          for (const m of mats) {
+            const anyMat = m as THREE.MeshStandardMaterial;
+            anyMat.map?.dispose();
+            m.dispose();
           }
-        });
-      }
+        }
+      });
+      envTarget.dispose();
       renderer.dispose();
-      if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
+      if (canvas.parentElement === mount) mount.removeChild(canvas);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [agentKey]);
 
-  // Rebuild desks when the roster changes.
-  useEffect(() => {
-    rebuildRef.current?.();
-  }, [agents]);
-
-  // Update ring/monitor colors when statuses or selection change.
-  useEffect(() => {
-    for (const [id, d] of desksRef.current) {
-      const status = statuses[id]?.status ?? 'idle';
-      const color = STATUS_COLORS[status] ?? 0x5b667a;
-      d.ringMat.color.setHex(color);
-      d.ringMat.emissive.setHex(color);
-      d.ringMat.emissiveIntensity = status === 'idle' ? 0.6 : 1.5;
-      d.monitorMat.emissiveIntensity = status === 'idle' ? 0.2 : status === 'working' ? 1.3 : status === 'thinking' ? 0.9 : 0.5;
-      if (id !== selectedId) d.ring.scale.setScalar(1);
-    }
-  }, [statuses, selectedId]);
-
-  return <div className="scene" ref={mountRef} />;
+  return (
+    <>
+      <div ref={mountRef} className="stage-canvas" aria-hidden="true" />
+      <div className="stage-overlay">
+        {POD_ZONES.map((zone: PodZone) => {
+          const dept = DEPARTMENTS.find((d) => d.id === zone.id);
+          const lead = seats.find((s) => s.dept.id === zone.id && s.agent.lead)?.agent;
+          return (
+            <button
+              key={zone.id}
+              type="button"
+              className="pod-tag"
+              data-lead={lead ? 'true' : 'false'}
+              style={{ '--pod-color': dept ? departmentColor(dept.id) : '#8899aa' } as CSSProperties}
+              ref={(el) => {
+                if (el) podRefs.current.set(zone.id, el);
+                else podRefs.current.delete(zone.id);
+              }}
+              onClick={() => lead && onSelect(lead.id)}
+              onFocus={() => {
+                if (lead) hoveredRef.current = lead.id;
+              }}
+              onBlur={() => {
+                if (lead && hoveredRef.current === lead.id) hoveredRef.current = null;
+              }}
+              tabIndex={lead ? 0 : -1}
+              aria-label={lead ? `Select ${departmentLabel(zone.id)} pod lead ${agentDisplayName(lead.name)}` : `${departmentLabel(zone.id)} pod`}
+            >
+              <span className="pod-tag-dot" aria-hidden />
+              {departmentLabel(zone.id)}
+            </button>
+          );
+        })}
+        {seats.map((seat) => {
+          const status = statuses[seat.agent.id]?.status ?? 'idle';
+          const name = agentDisplayName(seat.agent.name);
+          return (
+            <button
+              key={seat.agent.id}
+              type="button"
+              className="seat-label"
+              data-selected={selectedId === seat.agent.id}
+              ref={(el) => {
+                if (el) labelsRef.current.set(seat.agent.id, el);
+                else labelsRef.current.delete(seat.agent.id);
+              }}
+              onClick={() => onSelect(seat.agent.id)}
+              onFocus={() => {
+                hoveredRef.current = seat.agent.id;
+              }}
+              onBlur={() => {
+                if (hoveredRef.current === seat.agent.id) hoveredRef.current = null;
+              }}
+              aria-label={`${name}, ${seat.agent.role}, ${departmentLabel(seat.agent.department)} pod${seat.agent.lead ? ', pod lead' : ''}, ${statusLabel(status)}`}
+              title={`${name} — ${statusLabel(status)}`}
+            >
+              <span className="status-dot" data-status={status} aria-hidden />
+              {seat.agent.lead && <Crown size={10} className="text-[#e8b84a]" aria-hidden />}
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      <div className="stage-toolbar" role="toolbar" aria-label="Scene controls">
+        <button type="button" className="stage-tool-btn" onClick={() => apiRef.current?.zoom(1.2)} aria-label="Zoom in" title="Zoom in">
+          <Plus size={14} />
+        </button>
+        <button type="button" className="stage-tool-btn" onClick={() => apiRef.current?.zoom(1 / 1.2)} aria-label="Zoom out" title="Zoom out">
+          <Minus size={14} />
+        </button>
+        <button type="button" className="stage-tool-btn" onClick={() => apiRef.current?.reset()} aria-label="Reset view" title="Reset view">
+          <RotateCcw size={13} />
+          <span className="hidden sm:inline">Reset view</span>
+        </button>
+      </div>
+      <div className="stage-hint" aria-hidden="true">
+        Drag to orbit · scroll to zoom · click a seat
+      </div>
+    </>
+  );
 }

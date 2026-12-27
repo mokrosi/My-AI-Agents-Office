@@ -1,7 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Agent, DepartmentId, OfficeConfig } from '../../shared/types.ts';
 import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
+import { agentDisplayName } from '../format.ts';
+import Icon from './Icon.tsx';
+import { Alert, AlertDescription } from './reui/alert.tsx';
+import { Button } from './ui/button.tsx';
+import { Input } from './ui/input.tsx';
+import { Textarea } from './ui/textarea.tsx';
 
 interface Props {
   agents: Agent[];
@@ -10,6 +16,15 @@ interface Props {
   initialAgent?: string | null;
   onCreated?: (taskId: string) => void;
   compact?: boolean;
+}
+
+function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+  return (
+    <label className={`flex flex-col gap-1 ${className}`}>
+      <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</span>
+      {children}
+    </label>
+  );
 }
 
 export default function Composer({ agents, config, initialDept, initialAgent, onCreated, compact }: Props) {
@@ -62,48 +77,74 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
   };
 
   return (
-    <div className={`composer ${compact ? 'composer-compact' : ''}`}>
-      <div className="composer-controls">
-        <select
-          value={dept}
-          onChange={(e) => {
-            setDept(e.target.value as DepartmentId);
-            setAgentId(null);
-          }}
-          aria-label="Pod"
-        >
-          {DEPARTMENTS.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
-            </option>
-          ))}
-        </select>
-        <select value={selectedAgent?.id ?? ''} onChange={(e) => setAgentId(e.target.value || null)} aria-label="Seat" disabled={team}>
-          <option value="">Lead (auto)</option>
-          {members
-            .filter((a) => !a.lead)
-            .map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
+    <section className="surface flex flex-col gap-3 p-3.5 sm:p-4" aria-label="Assign a task">
+      <div className="flex flex-wrap items-end gap-2.5">
+        <Field label="Pod" className="w-[8.75rem]">
+          <select
+            className="select-field"
+            value={dept}
+            onChange={(e) => {
+              setDept(e.target.value as DepartmentId);
+              setAgentId(null);
+            }}
+            aria-label="Pod"
+          >
+            {DEPARTMENTS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.label}
               </option>
             ))}
-        </select>
-        <select value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
-          {config.projects.length === 0 && <option value="">No project configured</option>}
-          {config.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <label className="toggle" title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}>
-          <input type="checkbox" checked={team} onChange={(e) => setTeam(e.target.checked)} disabled={!config.teams.enabled} />
-          <span>TEAM</span>
+          </select>
+        </Field>
+        <Field label="Seat" className="w-[11.5rem]">
+          <select className="select-field" value={selectedAgent?.id ?? ''} onChange={(e) => setAgentId(e.target.value || null)} aria-label="Seat" disabled={team}>
+            <option value="">Lead (auto)</option>
+            {members
+              .filter((a) => !a.lead)
+              .map((a) => (
+                <option key={a.id} value={a.id}>
+                  {agentDisplayName(a.name)}
+                </option>
+              ))}
+          </select>
+        </Field>
+        <Field label="Project" className="w-[12rem]">
+          <select className="select-field" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
+            {config.projects.length === 0 && <option value="">No project configured</option>}
+            {config.projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Schedule" className="w-[12.2rem]">
+          <Input
+            type="datetime-local"
+            value={when}
+            onChange={(e) => setWhen(e.target.value)}
+            aria-label="Schedule for later"
+            title="Leave empty to run now"
+            className="h-8 bg-input/30 font-mono text-[0.72rem]"
+          />
+        </Field>
+        <label
+          className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-input bg-input/20 px-2.5 text-xs text-foreground/85 transition-colors hover:bg-input/40 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
+          title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}
+        >
+          <input
+            type="checkbox"
+            className="size-3.5 accent-[#e08a63]"
+            checked={team}
+            onChange={(e) => setTeam(e.target.checked)}
+            disabled={!config.teams.enabled}
+          />
+          Team run
         </label>
-        <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Schedule for later" title="Leave empty to run now" />
       </div>
-      <div className="composer-row">
-        <textarea
+
+      <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
+        <Textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -114,12 +155,23 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
           }}
           placeholder="Describe the task for the team… (Ctrl+Enter to assign)"
           rows={compact ? 2 : 3}
+          aria-label="Task description"
+          className="min-h-[4.5rem] resize-y bg-black/20 text-[0.85rem] leading-relaxed"
         />
-        <button className="primary" onClick={() => void submit()} disabled={busy || !text.trim()}>
+        <Button
+          onClick={() => void submit()}
+          disabled={busy || !text.trim()}
+          className="h-10 w-full gap-2 px-4 text-[0.82rem] md:w-auto md:min-w-[8.5rem]"
+        >
+          <Icon name="send" size={14} />
           {busy ? 'Assigning…' : 'Assign task'}
-        </button>
+        </Button>
       </div>
-      {error && <div className="error-line">{error}</div>}
-    </div>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </section>
   );
 }

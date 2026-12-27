@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import type { OfficeConfig } from '../../shared/types.ts';
 import { del, post } from '../api.ts';
+import Icon from './Icon.tsx';
+import { Alert, AlertDescription } from './reui/alert.tsx';
+import { Badge } from './reui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Input } from './ui/input.tsx';
 
 interface Props {
   config: OfficeConfig;
@@ -39,38 +44,65 @@ export default function ProjectsPanel({ config }: Props) {
   };
 
   return (
-    <div className="panel">
-      <div className="panel-head">
-        <h2>Projects</h2>
-        <span className="muted">Git repositories the agents may work on · saved to office.config.local.json</span>
+    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Projects</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">Git repositories the agents may work on · saved to office.config.local.json.</p>
+        </div>
+        <Badge variant="outline" radius="full" size="lg">
+          {config.projects.length} project{config.projects.length === 1 ? '' : 's'}
+        </Badge>
       </div>
-      {error && <div className="error-line">{error}</div>}
-      <div className="form-card">
-        <div className="form-row">
-          <input placeholder="Name (e.g. my-app)" value={name} onChange={(e) => setName(e.target.value)} />
-          <input placeholder="Path to git repo (absolute, or relative to the office)" value={path} onChange={(e) => setPath(e.target.value)} />
-          <button className="primary" disabled={busy || !name.trim() || !path.trim()} onClick={() => void add()}>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <div className="rounded-xl border border-border/80 bg-white/[0.02] p-3.5">
+        <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_auto] md:items-end">
+          <label className="flex flex-col gap-1">
+            <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Name</span>
+            <Input placeholder="my-app" value={name} onChange={(e) => setName(e.target.value)} className="h-9 bg-black/20" />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Repository path</span>
+            <Input placeholder="Absolute, or relative to the office" value={path} onChange={(e) => setPath(e.target.value)} className="h-9 bg-black/20 font-mono text-[0.75rem]" />
+          </label>
+          <Button disabled={busy || !name.trim() || !path.trim()} onClick={() => void add()} className="h-9 gap-2">
+            <Icon name="plus" size={14} />
             Add project
-          </button>
+          </Button>
         </div>
       </div>
-      {config.projects.length === 0 && <div className="empty">No projects yet. Add the first git repository above.</div>}
-      <div className="project-list">
+      {config.projects.length === 0 && (
+        <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No projects yet. Add the first git repository above.</div>
+      )}
+      <div className="flex flex-col gap-2.5">
         {config.projects.map((p) => (
-          <div key={p.id} className="project-card">
-            <div>
-              <strong>{p.name}</strong> <span className="muted small mono">id: {p.id}</span>
-              <div className="mono small">{p.path}</div>
+          <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-white/[0.02] px-3.5 py-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="mt-0.5 grid size-9 flex-none place-items-center rounded-lg border border-border/70 bg-black/25 text-muted-foreground">
+                <Icon name="folder" size={16} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[0.85rem] font-medium text-foreground">{p.name}</strong>
+                  <span className="chip">id: {p.id}</span>
+                </div>
+                <div className="mt-1 font-mono text-[0.7rem] break-all text-muted-foreground">{p.path}</div>
+              </div>
             </div>
-            <button className="danger" disabled={busy} onClick={() => void remove(p.id)}>
+            <Button variant="destructive" size="sm" disabled={busy} onClick={() => void remove(p.id)} className="gap-1.5">
+              <Icon name="trash" size={13} />
               Remove
-            </button>
+            </Button>
           </div>
         ))}
       </div>
-      <div className="hint-box">
-        Agents run with <code>cwd</code> set to the chosen project and Claude Code's tool allowlist (read/edit files, run tests, git commits on a branch). Push and pull
-        requests happen only after you approve them.
+      <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-[0.76rem] leading-relaxed text-muted-foreground">
+        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-[0.68rem]">cwd</code> set to the chosen project and Claude Code’s tool allowlist (read/edit files, run tests, git commits on a
+        branch). Push and pull requests happen only after you approve them.
       </div>
     </div>
   );

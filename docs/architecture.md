@@ -104,18 +104,36 @@ detected by mtime and reloaded.
 
 ## Frontend
 
-- `src/main.tsx` mounts `App`; `src/App.tsx` holds WebSocket state sync, tabs and selection state.
-- `src/components/OfficeScene.tsx` builds the three.js scene once (orthographic isometric camera,
-  orbit controls, lights, floor, pods, central table, server rack, per-seat desk/Clawd
-  character/status ring) and updates status colors/animations from props; raycasting selects
-  seats and crisp DOM overlay buttons provide accessible seat/pod labels.
-- `src/components/Clawd.ts` builds the Clawd (Claude) character procedurally in Three.js from the
-  design and animation principles in `vendor/ClaudeAnimationBase` (clay body tinted by pod, four
-  stubby legs, arm nubs, slit eyes, lead crown and status-driven poses).
-- Panels: `Composer`, `TaskBoard`, `TeamPanel`, `LivePanel`, `RoutinesPanel`, `SkillsPanel`,
-  `BrainPanel`, `ProjectsPanel`, `Inspector`.
-- `src/styles.css` contains design tokens and all styling.
-- `vite.config.ts` proxies `/api` and `/ws` to `http://127.0.0.1:4520` in dev.
+- **Shell** — `src/main.tsx` mounts `App`; `src/App.tsx` holds WebSocket state sync, hash-routed
+  tabs (`#office`, `#tasks`, `#team`, `#live`, `#routines`, `#skills`, `#brain`, `#projects`) and
+  selection state. The layout is a shadcn/ui `Sidebar` app shell (`SidebarProvider` → collapsible
+  `Sidebar` → `SidebarInset` with sticky header and a scrollable `<main id="office-main">`) with
+  ReUI `Badge`/`Alert` status surfaces, loading skeletons and a skip link.
+- **Single-room scene** — `src/components/OfficeScene.tsx` builds the three.js scene once: an
+  orthographic camera auto-fitted to the room bounds, `OrbitControls`, ACES tone mapping with soft
+  shadows, raycast hover/selection, zoom/reset toolbar and a DOM overlay of projected pod tags and
+  seat name tags (shown on hover, keyboard focus or selection; `aria-label`s on every button).
+  The room shell lives in `src/office/buildRoom.ts` (floor platform, cut-away back and left walls,
+  sunset windows, door, whiteboard, clock, poster, coffee bar, printer, server rack, fairy lights,
+  five pod rugs, meeting nook, lounge sofa, plants, lighting). `src/office/layout.ts` defines the
+  five pod zones and maps roster agents to seats; `src/office/textures.ts` draws all canvas textures
+  (wood planks, sunset skyline, code screens, sprint whiteboard, poster).
+- **Clawd** — `src/components/Clawd.ts` builds the character procedurally in Three.js from the
+  design and animation principles in `vendor/ClaudeAnimationBase` (blocky clay body, four stubby
+  legs, arm nubs, slit eyes, lead crown, emote bubbles, and per-status poses for idle, thinking,
+  working, waiting and error, scaled down under `prefers-reduced-motion`).
+- **Panels** — `Composer`, `TaskBoard`, `TeamPanel`, `LivePanel`, `RoutinesPanel`, `SkillsPanel`,
+  `BrainPanel`, `ProjectsPanel`, `Inspector` and `FloorGuide`, all styled with Tailwind utilities,
+  shadcn components (`src/components/ui/*`) and ReUI components (`src/components/reui/*`).
+- **Tokens & styling** — `src/styles.css` holds the dark design tokens (`@theme inline`),
+  shadcn/ReUI semantic tokens, layout and scene-overlay classes. Motion is limited to hover colour
+  transitions, one view entrance and the scene animation; custom CSS never uses `transition-all`
+  and honours `prefers-reduced-motion`.
+- `vite.config.ts` adds the React and Tailwind plugins, the `@/` alias to `src/` and proxies `/api`
+  and `/ws` to `http://127.0.0.1:4520` in dev. `components.json` registers the shadcn (`base-nova`,
+  Base UI) and `@reui` registries.
+- Sources and licenses for UI components, fonts, icons and reference repos are listed in
+  [`docs/credits.md`](credits.md).
 
 ## Data and configuration files
 
@@ -136,7 +154,8 @@ detected by mtime and reloaded.
 `vendor/` holds read-only reference snapshots cloned with `.git` and remotes removed:
 `vendor/openspec` (MIT), `vendor/better-ui` (MIT), `vendor/impeccable` (Apache-2.0) and
 `vendor/ClaudeAnimationBase` (MIT). They are not runtime dependencies of the app; their guidance
-and character/animation design are applied in our own TypeScript + Three.js code.
+and character/animation design are applied in our own TypeScript + Three.js code. See
+[`docs/credits.md`](credits.md) for the full source and license list.
 
 ## Testing strategy
 

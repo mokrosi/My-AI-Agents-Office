@@ -35,8 +35,16 @@ Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpe
   playbooks (`skills/`) bound to seats or pods, with brain overrides and prompt injection.
 - **Projects UI** — add/remove local git repositories at runtime; saved to
   `office.config.local.json`.
-- **3D isometric office** — React + TypeScript + Vite + three.js scene with pod zones, desks,
-  characters, status rings and a click-to-inspect panel.
+- **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: one warm wood-floor office
+  with cut-away walls, sunset windows, door, whiteboard, clock, coffee bar, server rack, plants, a
+  meeting nook and five colour-coded pod rugs holding 22 desks. Procedural **Clawd** characters
+  (clay body, four stubby legs, arm nubs, slit eyes, lead crown) play per-status animations —
+  idle breathing and blinks, thinking sway with dots, working typing with monitor glow, waiting
+  hops with an exclamation mark, error shakes. Orbit, zoom, reset view, hover for names,
+  click-to-inspect, and keyboard-focusable seat and pod tags projected over the canvas.
+- **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs,
+  status badges for model/hooks/connection, approval count), ReUI alerts and badges, loading
+  skeletons, reduced-motion support, skip link and a compact floor guide/inspector side panel.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
 
 ## Architecture
@@ -327,7 +335,11 @@ or merging a PR, and record the result in the PR checklist. No hosted CI workflo
 ```text
 server/           Node HTTP+WS server, config, roster, brain, skills, routines, runner, live, tasks
 shared/types.ts   Shared TypeScript domain types
-src/              React + Vite frontend (three.js office scene and panels)
+src/              React + Vite frontend (ReUI/shadcn shell, panels, office scene)
+src/components/ui/    shadcn components (base-nova / Base UI)
+src/components/reui/  ReUI components (Alert, Badge, Frame)
+src/office/           Room layout, procedural textures and the isometric room builder
+src/components/Clawd.ts  Procedural Three.js Clawd rig
 hooks/            Claude Code hook relay (coding-office-hook.mjs)
 scripts/          Hook installer/uninstaller
 brain/            Engineering handbook notes (markdown + wiki links)
@@ -335,7 +347,7 @@ skills/           Shipped skill playbooks (SKILL.md)
 tests/            Vitest suites (config, roster, skills, routines, live, runner, tasks, hooks)
 openspec/         OpenSpec specs, config.yaml, changes and archive
 vendor/           Read-only reference snapshots without .git: openspec, better-ui, impeccable, ClaudeAnimationBase
-docs/             Architecture and OpenSpec workflow docs
+docs/             Architecture, OpenSpec workflow and credits/licenses docs
 office.agents.json 22-seat / 5-pod roster
 routines.json     Engineering routines
 office.config.json Default office configuration
@@ -354,15 +366,21 @@ office.config.json Default office configuration
 
 ## Credits & license
 
-- MIT licensed — see [`LICENSE`](LICENSE).
-- Built on the original agents-office concept and refactored into a coding-agent office.
-- [OpenSpec](https://github.com/Fission-AI/OpenSpec) by Fission AI (MIT); a source snapshot is
-  vendored at `vendor/openspec`.
-- [better-ui](https://github.com/jakubkrehel/skills) by Jakub Krehel (MIT), vendored at
-  `vendor/better-ui`.
-- [Impeccable](https://github.com/pbakaus/impeccable) by Paul Bakaus (Apache-2.0), vendored at
-  `vendor/impeccable`; see its `NOTICE.md` for third-party notices.
-- [ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase) by John Heibel (MIT),
-  vendored at `vendor/ClaudeAnimationBase`; Clawd's design and animation principles are adapted to
-  Three.js in the office scene.
-- Architecture ideas inspired by [Claude-Office](https://github.com/W17ant/Claude-Office) (MIT).
+MIT licensed — see [`LICENSE`](LICENSE). The complete list of every upstream source, library,
+design system, tool and inspiration we use, with licenses, lives in
+[`docs/credits.md`](docs/credits.md).
+
+Highlights:
+
+- Concept: [ajsahni/agents-office](https://github.com/ajsahni/agents-office) (MIT), rewritten for
+  coding agents; visual inspiration from [W17ant/Claude-Office](https://github.com/W17ant/Claude-Office)
+  (MIT) — all room geometry and textures are procedural in our own Three.js code.
+- [OpenSpec](https://github.com/Fission-AI/OpenSpec) (MIT, vendored at `vendor/openspec`, CLI pinned
+  as `@fission-ai/openspec`), [better-ui](https://github.com/jakubkrehel/skills) (MIT, vendored at
+  `vendor/better-ui`), [Impeccable](https://github.com/pbakaus/impeccable) (Apache-2.0, vendored at
+  `vendor/impeccable`), and [ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase)
+  (MIT, vendored at `vendor/ClaudeAnimationBase`) for Clawd's design and animation principles.
+- UI built with [shadcn/ui](https://ui.shadcn.com/) and [ReUI](https://reui.io/) on Base UI and
+  Tailwind CSS (MIT), Lucide icons (ISC) and the Geist typeface (OFL-1.1).
+- Scene and server built with [three.js](https://threejs.org/), React, Vite, TypeScript, ws, tsx and
+  Vitest.
