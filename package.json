@@ -1,28 +1,45 @@
 {
-  "name": "agents-office",
-  "version": "3.2.1-beta.2",
-  "description": "Agents Office v3 (Beta) \u2014 a 3D isometric office where AI agents do real work on your own Claude login",
-  "type": "module",
+  "name": "coding-agents-office",
+  "version": "0.1.0",
   "private": true,
-  "scripts": {
-    "start": "node serve.mjs",
-    "build": "node build.mjs",
-    "check": "node check.mjs",
-    "check:live": "CHECK_LIVE=1 node check.mjs",
-    "graph": "node graph-build.mjs"
-  },
+  "type": "module",
+  "description": "A virtual office for a coding AI agent team — runs Claude Code agents on your git projects and visualizes live Claude Code sessions.",
+  "license": "MIT",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.20.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch server/index.ts",
+    "build": "vite build",
+    "start": "tsx server/index.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "vitest run",
+    "check": "tsx server/check.ts",
+    "verify": "npm run typecheck && npm test && npm run check && npm run specs:validate && npm run build",
+    "specs": "openspec",
+    "specs:list": "openspec list",
+    "specs:validate": "openspec validate --all --strict",
+    "hooks:install": "node scripts/install-hooks.mjs",
+    "hooks:uninstall": "node scripts/install-hooks.mjs --uninstall"
   },
   "dependencies": {
-    "d3-force": "^3.0.0"
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.180.0",
+    "ws": "^8.18.0"
   },
   "devDependencies": {
-    "esbuild": "^0.28.1",
-    "three": "^0.185.1",
-    "playwright-core": "^1.62.0"
-  },
-  "optionalDependencies": {
-    "@anthropic-ai/sdk": "^0.80.0"
+    "@fission-ai/openspec": "^2.4.2",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.180.0",
+    "@types/ws": "^8.18.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.2.0"
   }
 }

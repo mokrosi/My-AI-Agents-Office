@@ -1,0 +1,235 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { TaskStore, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
+import { normalizeConfig, type ResolvedConfig } from '../server/config.ts';
+import { loadRoster } from '../server/roster.ts';
+import { loadSkills } from '../server/skills.ts';
+import { ROOT } from '../server/config.ts';
+import type { Runner, AgentRunInput, RunResult, PushInput, PushResult } from '../server/runner.ts';
+import type { AgentStatus } from '../shared/types.ts';
+
+const roster = loadRoster(ROOT, path.join(ROOT, 'brain'));
+const skills = loadSkills(path.join(ROOT, 'brain'), roster.agents, ROOT);
+const tmpDirs: string[] = [];
+
+function makeRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-repo-'));
+  tmpDirs.push(dir);
+  git(dir, ['init', '-b', 'main']);
+  git(dir, ['config', 'user.email', 'test@example.com']);
+  git(dir, ['config', 'user.name', 'Test']);
+  fs.writeFileSync(path.join(dir, 'README.md'), '# App\n');
+  git(dir, ['add', '.']);
+  git(dir, ['commit', '-m', 'init']);
+  return dir;
+}
+
+function git(cwd: string, args: string[]): void {
+  execFileSync('git', args, { cwd, stdio: 'ignore' });
+}
+
+interface FakeRunner extends Runner {
+  calls: AgentRunInput[];
+  pushes: PushInput[];
+  behavior?: (input: AgentRunInput) => Promise<RunResult>;
+}
+
+function makeRunner(repo: string): FakeRunner {
+  const runner: FakeRunner = {
+    calls: [],
+    pushes: [],
+    async runAgent(input: AgentRunInput): Promise<RunResult> {
+      runner.calls.push(input);
+      const result = runner.behavior ? await runner.behavior(input) : { ok: true, output: 'Done.', costUsd: 0.01, sessionId: 'sess-1' };
+      if (result.sessionId) input.onSession?.(result.sessionId);
+      if (result.output) input.onLog({ t: Date.now(), kind: result.ok ? 'result' : 'error', text: result.output });
+      return result;
+    },
+    async pushAndOpenPR(input: PushInput): Promise<PushResult> {
+      runner.pushes.push(input);
+      return { ok: true, prUrl: 'https://github.com/example/app/pull/1' };
+    },
+  };
+  return runner;
+}
+
+function makeStore(repo: string, runner: FakeRunner, over: Partial<CreateTaskInput> = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
+  tmpDirs.push(dir);
+  const config: ResolvedConfig = {
+    ...normalizeConfig({ name: 'Test Office', projects: [{ id: 'app', name: 'App', path: repo }] }),
+    root: dir,
+    brainPath: path.join(ROOT, 'brain'),
+  };
+  const statuses: AgentStatus[] = [];
+  const store = new TaskStore({
+    config,
+    agents: roster.agents,
+    skills,
+    brainPath: config.brainPath,
+    tasksFile: path.join(dir, 'data', 'tasks.json'),
+    runner,
+    onChange: () => {},
+    onAgentStatus: (s) => statuses.push(s),
+  });
+  void over;
+  return { store, config, dir, statuses };
+}
+
+async function settle(store: TaskStore): Promise<void> {
+  await store.pump();
+  await new Promise((r) => setTimeout(r, 30));
+  await store.pump();
+}
+
+afterEach(() => {
+  for (const d of tmpDirs.splice(0)) {
+    try {
+      fs.rmSync(d, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+});
+
+describe('splitPlanPieces', () => {
+  it('extracts numbered and bulleted plan items', () => {
+    expect(splitPlanPieces('Plan:\n1. reviewer: check tests\n2) security: audit inputs\n- docs: update readme')).toEqual([
+      'reviewer: check tests',
+      'security: audit inputs',
+      'docs: update readme',
+    ]);
+  });
+});
+
+describe('TaskStore', () => {
+  it('rejects invalid task input', () => {
+    const repo = makeRepo();
+    const { store } = makeStore(repo, makeRunner(repo));
+    expect(() => store.create({ text: '   ', dept: 'engineering' })).toThrow(/empty/i);
+    expect(() => store.create({ text: 'x', dept: 'sales' as never })).toThrow(/Unknown department/);
+    expect(() => store.create({ text: 'x', dept: 'review', agent: 'backend' })).toThrow(/not in the review pod/);
+    expect(() => store.create({ text: 'x', dept: 'engineering', projectId: 'nope' })).toThrow(/Unknown project/);
+  });
+
+  it('runs a task, detects the feature branch and waits for approval, then pushes and opens a PR', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    runner.behavior = async () => {
+      git(repo, ['checkout', '-b', 'feat/add-test']);
+      fs.writeFileSync(path.join(repo, 'test.txt'), 'hello\n');
+      git(repo, ['add', '.']);
+      git(repo, ['commit', '-m', 'feat: add test']);
+      return { ok: true, output: 'Added the test.', costUsd: 0.02, sessionId: 'sess-1' };
+    };
+    const { store, statuses } = makeStore(repo, runner);
+    const task = store.create({ text: 'Add a test file', dept: 'quality', agent: 'unittest' });
+    await settle(store);
+    const afterRun = store.get(task.id)!;
+    expect(afterRun.status).toBe('waiting_approval');
+    expect(afterRun.branch).toBe('feat/add-test');
+    expect(afterRun.output).toBe('Added the test.');
+    expect(afterRun.costUsd).toBe(0.02);
+    expect(afterRun.sessions).toEqual(['sess-1']);
+    expect(afterRun.logs.some((l) => l.kind === 'result')).toBe(true);
+    expect(runner.calls[0]!.cwd).toBe(repo);
+    expect(runner.calls[0]!.systemPrompt).toContain('UNIT TESTS');
+    expect(statuses.some((s) => s.status === 'working' && s.taskId === task.id)).toBe(true);
+    expect(statuses.at(-1)!.status).toBe('idle');
+
+    const approved = await store.approve(task.id);
+    expect(approved.status).toBe('approved');
+    expect(approved.prUrl).toBe('https://github.com/example/app/pull/1');
+    expect(runner.pushes).toEqual([{ cwd: repo, branch: 'feat/add-test', openPr: true }]);
+    await expect(store.approve(task.id)).rejects.toThrow(/only tasks waiting for approval/);
+  });
+
+  it('finishes read-only tasks without waiting for approval and rejects dirty main', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store } = makeStore(repo, runner);
+    const readOnly = store.create({ text: 'Explain the repo', dept: 'review', agent: 'reviewer' });
+    await settle(store);
+    expect(store.get(readOnly.id)!.status).toBe('done');
+
+    runner.behavior = async () => {
+      fs.writeFileSync(path.join(repo, 'dirty.txt'), 'oops\n');
+      return { ok: true, output: 'Changed files' };
+    };
+    const dirty = store.create({ text: 'Change something', dept: 'engineering' });
+    await settle(store);
+    const t = store.get(dirty.id)!;
+    expect(t.status).toBe('waiting_approval');
+    expect(t.branch).toBeUndefined();
+    expect(t.approval?.reason).toMatch(/uncommitted changes/);
+    const done = await store.approve(dirty.id);
+    expect(done.status).toBe('done');
+    expect(runner.pushes).toHaveLength(0);
+  });
+
+  it('rejects and cancels tasks, and records failures', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store } = makeStore(repo, runner);
+    runner.behavior = async () => {
+      git(repo, ['checkout', '-b', 'fix/thing']);
+      return { ok: true, output: 'Fixed' };
+    };
+    const task = store.create({ text: 'Fix it', dept: 'maintenance', agent: 'triage' });
+    await settle(store);
+    const rejected = store.reject(task.id);
+    expect(rejected.status).toBe('rejected');
+    expect(runner.pushes).toHaveLength(0);
+
+    const queued = store.create({ text: 'Later', dept: 'devops', at: Date.now() + 60_000 });
+    expect(queued.status).toBe('scheduled');
+    expect(store.cancel(queued.id).status).toBe('cancelled');
+
+    runner.behavior = async () => ({ ok: false, output: '', error: 'claude exploded' });
+    const failing = store.create({ text: 'Break', dept: 'engineering' });
+    await settle(store);
+    const failed = store.get(failing.id)!;
+    expect(failed.status).toBe('failed');
+    expect(failed.error).toBe('claude exploded');
+  });
+
+  it('fails cleanly when no project is configured and persists tasks', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
+    tmpDirs.push(dir);
+    const config: ResolvedConfig = { ...normalizeConfig({ projects: [] }), root: dir, brainPath: path.join(ROOT, 'brain') };
+    const runner = makeRunner(dir);
+    const store = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile: path.join(dir, 'tasks.json'), runner });
+    const task = store.create({ text: 'No project yet', dept: 'engineering' });
+    await settle(store);
+    expect(store.get(task.id)!.status).toBe('failed');
+    expect(store.get(task.id)!.error).toMatch(/No project configured/);
+    const reloaded = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile: path.join(dir, 'tasks.json'), runner });
+    reloaded.load();
+    expect(reloaded.get(task.id)!.status).toBe('failed');
+  });
+
+  it('runs a team task as lead plan, specialists and lead synthesis', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const outputs = ['Lead plan:\n1. reviewer: review the diff\n2. security: audit secrets', 'Review done.', 'Security done.', 'Final synthesis.'];
+    runner.behavior = async () => {
+      const out = outputs.shift() ?? 'Done';
+      if (out === 'Review done.' || out === 'Security done.') {
+        // specialists report without changing the repo
+      }
+      return { ok: true, output: out, costUsd: 0.01 };
+    };
+    const { store } = makeStore(repo, runner);
+    const task = store.create({ text: 'Review the repo as a team', dept: 'review', team: true });
+    await settle(store);
+    const done = store.get(task.id)!;
+    expect(runner.calls.map((c) => c.systemPrompt.match(/You are ([A-Z ]+) —/)![1])).toEqual(['REVIEW LEAD', 'REVIEWER', 'SECURITY', 'REVIEW LEAD']);
+    expect(runner.calls[1]!.prompt).toContain('review the diff');
+    expect(runner.calls[2]!.prompt).toContain('audit secrets');
+    expect(done.output).toBe('Final synthesis.');
+    expect(done.status).toBe('done');
+  });
+});

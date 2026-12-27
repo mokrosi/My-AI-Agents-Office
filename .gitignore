@@ -1,9 +1,7 @@
 node_modules/
-dist/*
-!dist/command-centre-v2.html
+dist/
 data/
 office.config.local.json
 office.agents.local.json
-brain/Agents Office/
-.DS_Store
 *.backup-*
+.DS_Store
