@@ -22,8 +22,11 @@ Behaviour is specified with OpenSpec in `openspec/`.
 - **No Electron, no SQLite, no Python hooks.** Runtime data goes in git-ignored `data/` or local
   override files (`office.config.local.json`, `office.agents.local.json`). Never commit secrets or
   `node_modules`, `dist`, `data`.
-- **Do not edit `vendor/openspec/`.** It is an upstream source snapshot with `.git` removed. The
-  CLI is the pinned devDependency `@fission-ai/openspec` (`npx openspec …`).
+- **Do not edit anything under `vendor/`.** Reference repos are upstream source snapshots with
+  `.git` and remotes removed: `vendor/openspec/` (CLI is the pinned devDependency
+  `@fission-ai/openspec`), `vendor/better-ui/` (better-ui skill), `vendor/impeccable/`
+  (Impeccable craft/polish/audit guidance) and `vendor/ClaudeAnimationBase/` (Clawd character and
+  animation principles). Never add nested `.git` directories or remotes inside `vendor/`.
 - **No GitHub Actions.** The owner has disabled GitHub Actions on this repository. Do not add
   workflow files or gate merges on hosted CI; local `npm run verify` is the required merge gate.
 

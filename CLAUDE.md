@@ -15,4 +15,7 @@ Quick reminders:
 - Track work with a GitHub issue, feature branch and PR that closes the issue. GitHub Actions is
   disabled on this repo: run `npm run verify` locally before merging and record the result in the
   PR checklist; do not add workflow files.
-- Do not edit `vendor/openspec/` (vendored without `.git`).
+- Do not edit anything under `vendor/` (reference snapshots vendored without `.git`): `openspec`,
+  `better-ui`, `impeccable`, `ClaudeAnimationBase`.
+- UI/3D polish follows `vendor/better-ui` + `vendor/impeccable` guidance; Clawd animation principles
+  come from `vendor/ClaudeAnimationBase` but are implemented in Three.js (not p5.js).
