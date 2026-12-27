@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { DepartmentId, OfficeState, WsMessage } from '../shared/types.ts';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import type { Agent, AgentStatus, DepartmentId, OfficeState, WsMessage } from '../shared/types.ts';
 import { api } from './api.ts';
 import OfficeScene from './components/OfficeScene.tsx';
 import Composer from './components/Composer.tsx';
@@ -11,18 +11,90 @@ import RoutinesPanel from './components/RoutinesPanel.tsx';
 import SkillsPanel from './components/SkillsPanel.tsx';
 import BrainPanel from './components/BrainPanel.tsx';
 import ProjectsPanel from './components/ProjectsPanel.tsx';
+import Icon, { type IconName } from './components/Icon.tsx';
+import { Badge } from './components/reui/badge.tsx';
+import { Alert, AlertDescription, AlertTitle } from './components/reui/alert.tsx';
+import { Skeleton } from './components/ui/skeleton.tsx';
+import { Button } from './components/ui/button.tsx';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from './components/ui/sidebar.tsx';
+import { TooltipProvider } from './components/ui/tooltip.tsx';
+import { DEPARTMENTS, departmentColor, departmentLabel } from './departments.ts';
+import { agentDisplayName, statusLabel } from './format.ts';
 
 type Tab = 'office' | 'tasks' | 'team' | 'live' | 'routines' | 'skills' | 'brain' | 'projects';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'office', label: 'Office' },
-  { id: 'tasks', label: 'Tasks' },
-  { id: 'team', label: 'Team' },
-  { id: 'live', label: 'Live' },
-  { id: 'routines', label: 'Routines' },
-  { id: 'skills', label: 'Skills' },
-  { id: 'brain', label: 'Brain' },
-  { id: 'projects', label: 'Projects' },
+const TABS: { id: Tab; label: string; icon: IconName; title: string; description: string }[] = [
+  {
+    id: 'office',
+    label: 'Office',
+    icon: 'office',
+    title: 'Office',
+    description: 'Your coding team’s HQ — watch every seat work, think and wait for approval.',
+  },
+  {
+    id: 'tasks',
+    label: 'Tasks',
+    icon: 'tasks',
+    title: 'Tasks',
+    description: 'Assign work, follow run logs and approve pushes or pull requests.',
+  },
+  {
+    id: 'team',
+    label: 'Team',
+    icon: 'team',
+    title: 'Team',
+    description: '22 seats across five engineering pods — who does what.',
+  },
+  {
+    id: 'live',
+    label: 'Live',
+    icon: 'live',
+    title: 'Live sessions',
+    description: 'Claude Code terminals and office runs tracked in real time.',
+  },
+  {
+    id: 'routines',
+    label: 'Routines',
+    icon: 'routines',
+    title: 'Routines',
+    description: 'Recurring work the office runs on its own clock.',
+  },
+  {
+    id: 'skills',
+    label: 'Skills',
+    icon: 'skills',
+    title: 'Skills',
+    description: 'Playbooks bound to seats and pods, with brain overrides.',
+  },
+  {
+    id: 'brain',
+    label: 'Brain',
+    icon: 'brain',
+    title: 'Brain',
+    description: 'Shared engineering notes every agent reads before it acts.',
+  },
+  {
+    id: 'projects',
+    label: 'Projects',
+    icon: 'projects',
+    title: 'Projects',
+    description: 'Git repositories the agents may work on.',
+  },
 ];
 
 const LEGEND: { status: string; label: string }[] = [
@@ -33,13 +105,183 @@ const LEGEND: { status: string; label: string }[] = [
   { status: 'error', label: 'Error' },
 ];
 
+function tabFromHash(): Tab {
+  const raw = window.location.hash.replace(/^#\/?/, '');
+  return TABS.some((t) => t.id === raw) ? (raw as Tab) : 'office';
+}
+
+function SidebarBrand({ name }: { name: string }) {
+  const { state, isMobile } = useSidebar();
+  const collapsed = state === 'collapsed' && !isMobile;
+  return (
+    <div className="flex items-center gap-2.5 px-1 py-1.5">
+      <span className="brand-mark" aria-hidden>
+        {'{ }'}
+      </span>
+      {!collapsed && (
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[0.86rem] font-semibold tracking-tight text-sidebar-accent-foreground">{name}</div>
+          <div className="truncate text-[0.68rem] text-muted-foreground">Coding team HQ · 5 pods</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SidebarStatus({ state, connected }: { state: OfficeState | null; connected: boolean }) {
+  const { state: sidebarState, isMobile, toggleSidebar } = useSidebar();
+  if (sidebarState === 'collapsed' && !isMobile) return null;
+  const row = 'flex items-center justify-between gap-2 text-[0.72rem]';
+  return (
+    <div className="flex flex-col gap-2">
+    <div className="rounded-xl border border-sidebar-border bg-white/[0.025] p-2.5">
+      <div className="mb-1.5 flex items-center justify-between">
+        <span className="text-[0.65rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">System</span>
+        <span className="inline-flex items-center gap-1.5 text-[0.68rem] text-sidebar-foreground">
+          <span className="status-dot" data-status={connected ? 'working' : 'error'} />
+          {connected ? 'Live' : 'Reconnecting'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-1 text-muted-foreground">
+        <div className={row}>
+          <span>Model</span>
+          <span className="font-mono text-[0.7rem] text-sidebar-foreground">{state?.config.model ?? '—'}</span>
+        </div>
+        <div className={row}>
+          <span>Terminal hooks</span>
+          <span className={state?.hooksInstalled ? 'text-success-foreground' : 'text-warning-foreground'}>
+            {state ? (state.hooksInstalled ? 'installed' : 'not installed') : '—'}
+          </span>
+        </div>
+        <div className={row}>
+          <span>Seats</span>
+          <span className="tabular text-sidebar-foreground">{state ? `${state.roster.agents.length} / 22` : '—'}</span>
+        </div>
+      </div>
+    </div>
+    <button
+      type="button"
+      onClick={toggleSidebar}
+      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[0.72rem] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+      title="Collapse sidebar (Ctrl/⌘ B)"
+    >
+      <span aria-hidden className="inline-block rotate-180">
+        <Icon name="chevronRight" size={13} />
+      </span>
+      Collapse rail
+    </button>
+    </div>
+  );
+}
+
+function FloorGuide({
+  agents,
+  statuses,
+  onPick,
+  pendingApprovals,
+  onOpenApprovals,
+}: {
+  agents: Agent[];
+  statuses: Record<string, AgentStatus>;
+  onPick: (id: string) => void;
+  pendingApprovals: number;
+  onOpenApprovals: () => void;
+}) {
+  return (
+    <aside className="surface flex flex-col gap-4 p-4">
+      <div>
+        <h2 className="text-sm font-semibold text-foreground">Floor guide</h2>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          Hover a Clawd to see who it is. Click a Clawd, desk or pod tag to inspect a seat; click empty floor to clear it.
+        </p>
+      </div>
+      <ul className="flex flex-col gap-1.5">
+        {DEPARTMENTS.map((dept) => {
+          const members = agents.filter((a) => a.department === dept.id);
+          const lead = members.find((a) => a.lead) ?? members[0];
+          const active = members.filter((a) => {
+            const s = statuses[a.id]?.status;
+            return s === 'working' || s === 'thinking' || s === 'waiting';
+          }).length;
+          return (
+            <li key={dept.id}>
+              <button
+                type="button"
+                className="pick-card flex items-center gap-2.5 !py-2"
+                onClick={() => lead && onPick(lead.id)}
+                aria-label={`Inspect ${departmentLabel(dept.id)} pod lead`}
+              >
+                <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(dept.id), boxShadow: `0 0 8px ${departmentColor(dept.id)}` }} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.8rem] font-medium text-foreground">{departmentLabel(dept.id)}</span>
+                  <span className="block text-[0.68rem] text-muted-foreground">
+                    {members.length} seats · {lead ? agentDisplayName(lead.name) : 'empty'}
+                  </span>
+                </span>
+                {active > 0 ? (
+                  <Badge variant="success-light" size="sm" radius="full">
+                    {active} active
+                  </Badge>
+                ) : (
+                  <span className="text-[0.68rem] text-muted-foreground">idle</span>
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {pendingApprovals > 0 && (
+        <Alert variant="warning">
+          <AlertTitle>{pendingApprovals} awaiting your approval</AlertTitle>
+          <AlertDescription className="mt-1 block">
+            <span className="text-muted-foreground">Agent work is ready to push. Review it before anything leaves the office.</span>
+            <Button size="sm" variant="outline" className="mt-2 w-full" onClick={onOpenApprovals}>
+              Review approvals
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5 text-[0.7rem] leading-relaxed text-muted-foreground">
+        Clawd colors follow the pod. Gold crowns mark pod leads. Rings and monitor glow show live status.
+      </div>
+    </aside>
+  );
+}
+
+function LoadingView() {
+  return (
+    <div className="surface flex flex-col gap-4 p-5" aria-busy="true" aria-label="Loading office state">
+      <div className="flex items-center gap-3">
+        <Skeleton className="h-9 w-9 rounded-lg" />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-3.5 w-40" />
+          <Skeleton className="h-3 w-64" />
+        </div>
+      </div>
+      <Skeleton className="h-[440px] w-full rounded-2xl" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-20 w-full rounded-xl" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [state, setState] = useState<OfficeState | null>(null);
   const [connected, setConnected] = useState(false);
-  const [tab, setTab] = useState<Tab>('office');
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>(() => tabFromHash());
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('seat'));
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [composerKey, setComposerKey] = useState(0);
+
+  useEffect(() => {
+    const onHash = (): void => setTab(tabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   useEffect(() => {
     let closed = false;
@@ -48,9 +290,14 @@ export default function App() {
 
     api<OfficeState>('/api/state')
       .then((s) => {
-        if (!closed) setState(s);
+        if (!closed) {
+          setState(s);
+          setLoadError(null);
+        }
       })
-      .catch(() => {});
+      .catch((e: unknown) => {
+        if (!closed) setLoadError(e instanceof Error ? e.message : String(e));
+      });
 
     const connect = (): void => {
       if (closed) return;
@@ -79,10 +326,19 @@ export default function App() {
     };
   }, []);
 
-  const openTask = useCallback((id: string) => {
-    setSelectedTaskId(id);
-    setTab('tasks');
+  const selectTab = useCallback((next: Tab) => {
+    setTab(next);
+    if (window.location.hash !== `#${next}`) window.history.replaceState(null, '', `#${next}`);
+    document.getElementById('office-main')?.scrollTo({ top: 0 });
   }, []);
+
+  const openTask = useCallback(
+    (id: string) => {
+      setSelectedTaskId(id);
+      selectTab('tasks');
+    },
+    [selectTab],
+  );
 
   const selectedAgent = useMemo(() => state?.roster.agents.find((a) => a.id === selectedAgentId) ?? null, [state, selectedAgentId]);
   const selectedAgentStatus = selectedAgentId ? state?.agentStatus[selectedAgentId] : undefined;
@@ -90,143 +346,226 @@ export default function App() {
 
   const pendingApprovals = state?.tasks.filter((t) => t.status === 'waiting_approval').length ?? 0;
   const runningTasks = state?.tasks.filter((t) => t.status === 'running' || t.status === 'queued').length ?? 0;
+  const activeSeats = Object.values(state?.agentStatus ?? {}).filter(
+    (s) => s.status === 'working' || s.status === 'thinking' || s.status === 'waiting',
+  ).length;
   const activeSessions = state?.liveSessions.filter((s) => s.status !== 'ended').length ?? 0;
+  const currentTab = TABS.find((t) => t.id === tab) ?? TABS[0]!;
+  const agents = state?.roster.agents ?? [];
+  const statuses = state?.agentStatus ?? {};
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden>
-            {'{ }'}
-          </span>
-          <div>
-            <h1>{state?.config.name ?? 'Coding Agents Office'}</h1>
-            <div className="muted tiny">Virtual office for a coding agent team · CI/CD · testing · review · maintenance</div>
-          </div>
-        </div>
-        <div className="topbar-stats">
-          {state && (
-            <>
-              <span className="stat">
-                <strong>{state.roster.agents.length}</strong> seats
-              </span>
-              <span className="stat">
-                <strong>{runningTasks}</strong> active
-              </span>
-              <button className={`stat stat-btn ${pendingApprovals > 0 ? 'attention' : ''}`} onClick={() => setTab('tasks')}>
-                <strong>{pendingApprovals}</strong> awaiting approval
-              </button>
-              <span className="stat">
-                model <strong>{state.config.model}</strong>
-              </span>
-              <span className={`pill ${state.hooksInstalled ? 'pill-ok' : 'pill-off'}`} title="Claude Code terminal hooks (npm run hooks:install)">
-                hooks {state.hooksInstalled ? 'on' : 'off'}
-              </span>
-              <span className={`pill ${connected ? 'pill-ok' : 'pill-off'}`}>{connected ? 'live' : 'reconnecting…'}</span>
-            </>
-          )}
-        </div>
-      </header>
+    <TooltipProvider>
+      <SidebarProvider
+        defaultOpen
+        className="h-svh overflow-hidden"
+        style={{ '--sidebar-width': '15.5rem', '--sidebar-width-icon': '3.5rem' } as CSSProperties}
+      >
+        <a href="#office-main" className="skip-link">
+          Skip to main content
+        </a>
+        <Sidebar collapsible="icon" className="app-sidebar">
+          <SidebarHeader className="px-3 pt-3 pb-1">
+            <SidebarBrand name={state?.config.name ?? 'Coding Agents Office'} />
+          </SidebarHeader>
+          <SidebarContent>
+            <SidebarGroup className="px-2.5 pt-2">
+              <SidebarGroupLabel className="px-2 text-[0.65rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                Workspace
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu className="gap-0.5">
+                  {TABS.map((t) => {
+                    const count = t.id === 'tasks' ? pendingApprovals : t.id === 'live' ? activeSessions : 0;
+                    const tone = t.id === 'tasks' ? 'warning' : 'info';
+                    return (
+                      <SidebarMenuItem key={t.id}>
+                        <SidebarMenuButton
+                          isActive={tab === t.id}
+                          tooltip={t.label}
+                          onClick={() => selectTab(t.id)}
+                          className="nav-item h-9 gap-2.5 rounded-lg px-2.5 text-[0.82rem]"
+                        >
+                          <Icon name={t.icon} size={16} />
+                          <span className="flex-1">{t.label}</span>
+                          {count > 0 && (
+                            <span className="nav-count" data-tone={tone} aria-label={`${count} ${t.id === 'tasks' ? 'awaiting approval' : 'active sessions'}`}>
+                              {count}
+                            </span>
+                          )}
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    );
+                  })}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </SidebarContent>
+          <SidebarFooter className="gap-2 px-3 pb-3">
+            <SidebarStatus state={state} connected={connected} />
+          </SidebarFooter>
+        </Sidebar>
 
-      {state && state.roster.problems.length > 0 && <div className="banner error-line">Roster problems: {state.roster.problems.join(' ')}</div>}
-
-      <nav className="tabs">
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? 'tab on' : 'tab'} onClick={() => setTab(t.id)}>
-            {t.label}
-            {t.id === 'tasks' && pendingApprovals > 0 && <span className="tab-badge">{pendingApprovals}</span>}
-            {t.id === 'live' && activeSessions > 0 && <span className="tab-badge live">{activeSessions}</span>}
-          </button>
-        ))}
-      </nav>
-
-      <main className="content">
-        {!state ? (
-          <div className="empty center">Connecting to the office…</div>
-        ) : (
-          <>
-            {tab === 'office' && (
-              <div className="office-view">
-                <OfficeScene
-                  agents={state.roster.agents}
-                  statuses={state.agentStatus}
-                  selectedId={selectedAgentId}
-                  onSelect={setSelectedAgentId}
-                />
-                <div className="legend">
-                  {LEGEND.map((l) => (
-                    <span key={l.status} className="legend-item">
-                      <span className={`legend-dot legend-${l.status}`} />
-                      {l.label}
-                    </span>
-                  ))}
-                  <span className="legend-hint">drag to rotate · scroll to zoom · click a seat</span>
-                </div>
-                {selectedAgent && (
-                  <Inspector
-                    agent={selectedAgent}
-                    status={selectedAgentStatus}
-                    task={selectedAgentTask}
-                    onOpenTask={openTask}
-                    onClose={() => setSelectedAgentId(null)}
-                  />
+        <SidebarInset className="h-svh min-h-0 min-w-0 overflow-hidden">
+          <header className="app-header z-20 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
+            <SidebarTrigger className="-ml-1 text-muted-foreground" aria-label="Toggle navigation" />
+            <div className="min-w-0 flex-1">
+              <h1 className="truncate text-[0.95rem] font-semibold tracking-tight text-foreground">{currentTab.title}</h1>
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">{currentTab.description}</p>
+            </div>
+            {state && (
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                {pendingApprovals > 0 && (
+                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-[0.72rem] text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
+                    <Icon name="alert" size={13} />
+                    {pendingApprovals} approval{pendingApprovals === 1 ? '' : 's'}
+                  </Button>
                 )}
-                <div className="composer-dock">
-                  <Composer
-                    key={`${selectedAgent?.department ?? 'engineering'}-${selectedAgent?.id ?? ''}-${composerKey}`}
-                    agents={state.roster.agents}
-                    config={state.config}
-                    initialDept={(selectedAgent?.department as DepartmentId | undefined) ?? 'engineering'}
-                    initialAgent={selectedAgent && !selectedAgent.lead ? selectedAgent.id : null}
-                    onCreated={(id) => {
-                      setSelectedTaskId(id);
-                      setComposerKey((k) => k + 1);
-                    }}
-                  />
+                <Badge variant="outline" radius="full" size="lg" className="font-mono text-[0.68rem] text-muted-foreground">
+                  {state.config.model}
+                </Badge>
+                <Badge variant={state.hooksInstalled ? 'success-light' : 'warning-light'} radius="full" size="lg" title="Claude Code terminal hooks (npm run hooks:install)">
+                  <span className="status-dot !h-1.5 !w-1.5" data-status={state.hooksInstalled ? 'working' : 'waiting'} />
+                  hooks {state.hooksInstalled ? 'on' : 'off'}
+                </Badge>
+                <Badge variant={connected ? 'success-light' : 'destructive-light'} radius="full" size="lg" aria-live="polite">
+                  <span className="status-dot !h-1.5 !w-1.5" data-status={connected ? 'working' : 'error'} />
+                  {connected ? 'live' : 'reconnecting'}
+                </Badge>
+              </div>
+            )}
+          </header>
+
+          <main id="office-main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none sm:px-6 sm:py-5">
+            <div className="mx-auto flex w-full max-w-[1560px] flex-col gap-4">
+              {loadError && !state && (
+                <Alert variant="destructive">
+                  <AlertTitle>Could not reach the office server</AlertTitle>
+                  <AlertDescription className="mt-1 block">{loadError}. Make sure the server is running, then reload.</AlertDescription>
+                </Alert>
+              )}
+              {state && state.roster.problems.length > 0 && (
+                <Alert variant="warning">
+                  <AlertTitle>Roster needs attention</AlertTitle>
+                  <AlertDescription className="mt-1 block">{state.roster.problems.join(' ')}</AlertDescription>
+                </Alert>
+              )}
+
+              {!state ? (
+                loadError ? null : <LoadingView />
+              ) : (
+                <div key={tab} className="view-enter flex flex-col gap-4">
+                  {tab === 'office' && (
+                    <>
+                      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+                        <div className="flex min-w-0 flex-col gap-3">
+                          <div className="office-stage">
+                            <OfficeScene
+                              agents={state.roster.agents}
+                              statuses={state.agentStatus}
+                              selectedId={selectedAgentId}
+                              onSelect={setSelectedAgentId}
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-xs text-muted-foreground">
+                            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5" aria-label="Status legend">
+                              {LEGEND.map((l) => (
+                                <span key={l.status} className="inline-flex items-center gap-1.5">
+                                  <span className="legend-dot" data-status={l.status} />
+                                  {l.label}
+                                </span>
+                              ))}
+                            </div>
+                            <span className="ml-auto inline-flex items-center gap-3">
+                              <span className="tabular">{activeSeats} active seats</span>
+                              <span className="hidden text-muted-foreground/60 sm:inline">·</span>
+                              <span className="tabular">{runningTasks} tasks in flight</span>
+                            </span>
+                          </div>
+                        </div>
+                        <div className="self-start xl:sticky xl:top-0">
+                          {selectedAgent ? (
+                            <Inspector
+                              agent={selectedAgent}
+                              status={selectedAgentStatus}
+                              task={selectedAgentTask}
+                              onOpenTask={openTask}
+                              onClose={() => setSelectedAgentId(null)}
+                            />
+                          ) : (
+                            <FloorGuide
+                              agents={agents}
+                              statuses={statuses}
+                              onPick={setSelectedAgentId}
+                              pendingApprovals={pendingApprovals}
+                              onOpenApprovals={() => selectTab('tasks')}
+                            />
+                          )}
+                        </div>
+                      </div>
+                      <Composer
+                        key={`${selectedAgent?.department ?? 'engineering'}-${selectedAgent?.id ?? ''}-${composerKey}`}
+                        agents={state.roster.agents}
+                        config={state.config}
+                        initialDept={(selectedAgent?.department as DepartmentId | undefined) ?? 'engineering'}
+                        initialAgent={selectedAgent && !selectedAgent.lead ? selectedAgent.id : null}
+                        onCreated={(id) => {
+                          setSelectedTaskId(id);
+                          setComposerKey((k) => k + 1);
+                        }}
+                      />
+                    </>
+                  )}
+
+                  {tab === 'tasks' && (
+                    <>
+                      <Composer
+                        compact
+                        agents={state.roster.agents}
+                        config={state.config}
+                        onCreated={(id) => {
+                          setSelectedTaskId(id);
+                          setComposerKey((k) => k + 1);
+                        }}
+                      />
+                      <TaskBoard
+                        tasks={state.tasks}
+                        agents={state.roster.agents}
+                        selectedId={selectedTaskId}
+                        onSelect={setSelectedTaskId}
+                        now={Date.now()}
+                      />
+                    </>
+                  )}
+
+                  {tab === 'team' && (
+                    <TeamPanel
+                      agents={state.roster.agents}
+                      statuses={state.agentStatus}
+                      config={state.config}
+                      selectedId={selectedAgentId}
+                      onSelect={(id) => {
+                        setSelectedAgentId(id);
+                        selectTab('office');
+                      }}
+                    />
+                  )}
+
+                  {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={Date.now()} />}
+
+                  {tab === 'routines' && <RoutinesPanel state={state} />}
+
+                  {tab === 'skills' && <SkillsPanel skills={state.skills} />}
+
+                  {tab === 'brain' && <BrainPanel brain={state.brain} />}
+
+                  {tab === 'projects' && <ProjectsPanel config={state.config} />}
                 </div>
-              </div>
-            )}
-
-            {tab === 'tasks' && (
-              <div className="tasks-view">
-                <Composer
-                  compact
-                  agents={state.roster.agents}
-                  config={state.config}
-                  onCreated={(id) => {
-                    setSelectedTaskId(id);
-                    setComposerKey((k) => k + 1);
-                  }}
-                />
-                <TaskBoard tasks={state.tasks} agents={state.roster.agents} selectedId={selectedTaskId} onSelect={setSelectedTaskId} now={Date.now()} />
-              </div>
-            )}
-
-            {tab === 'team' && (
-              <TeamPanel
-                agents={state.roster.agents}
-                statuses={state.agentStatus}
-                config={state.config}
-                selectedId={selectedAgentId}
-                onSelect={(id) => {
-                  setSelectedAgentId(id);
-                  setTab('office');
-                }}
-              />
-            )}
-
-            {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={Date.now()} />}
-
-            {tab === 'routines' && <RoutinesPanel state={state} />}
-
-            {tab === 'skills' && <SkillsPanel skills={state.skills} />}
-
-            {tab === 'brain' && <BrainPanel brain={state.brain} />}
-
-            {tab === 'projects' && <ProjectsPanel config={state.config} />}
-          </>
-        )}
-      </main>
-    </div>
+              )}
+            </div>
+          </main>
+        </SidebarInset>
+      </SidebarProvider>
+    </TooltipProvider>
   );
 }

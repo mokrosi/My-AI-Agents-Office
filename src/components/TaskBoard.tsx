@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import type { Agent, Task, TaskStatus } from '../../shared/types.ts';
+import type { Agent, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentColor } from '../departments.ts';
+import { agentDisplayName, statusBadgeVariant, statusLabel } from '../format.ts';
+import Icon from './Icon.tsx';
+import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
+import { Badge } from './reui/badge.tsx';
+import { Button } from './ui/button.tsx';
 
 interface Props {
   tasks: Task[];
@@ -11,21 +16,9 @@ interface Props {
   now: number;
 }
 
-const STATUS_LABEL: Record<TaskStatus, string> = {
-  scheduled: 'Scheduled',
-  queued: 'Queued',
-  running: 'Running',
-  waiting_approval: 'Waiting for approval',
-  approved: 'Approved & pushed',
-  rejected: 'Rejected',
-  done: 'Done',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-};
-
 function agentName(agents: Agent[], id: string | undefined): string {
   if (!id) return '';
-  return agents.find((a) => a.id === id)?.name ?? id;
+  return agentDisplayName(agents.find((a) => a.id === id)?.name ?? id);
 }
 
 export default function TaskBoard({ tasks, agents, selectedId, onSelect, now }: Props) {
@@ -48,92 +41,139 @@ export default function TaskBoard({ tasks, agents, selectedId, onSelect, now }: 
     }
   };
 
+  const segBtn = (active: boolean): string =>
+    `inline-flex h-6.5 items-center gap-1.5 rounded-md px-2.5 text-[0.72rem] font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+      active ? 'bg-white/[0.09] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+    }`;
+
   return (
-    <div className="board">
-      <div className="board-list">
-        <div className="panel-head">
-          <h2>Tasks</h2>
-          <div className="seg">
-            <button className={filter === 'all' ? 'on' : ''} onClick={() => setFilter('all')}>
-              All ({tasks.length})
+    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
+      <div className="surface flex flex-col gap-2 p-3.5">
+        <div className="flex items-center justify-between gap-2 px-1 pb-1">
+          <h2 className="text-base font-semibold tracking-tight text-foreground">Tasks</h2>
+          <div className="inline-flex rounded-lg border border-border/80 bg-black/25 p-0.5" role="group" aria-label="Task filter">
+            <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+              All <span className="tabular text-muted-foreground">{tasks.length}</span>
             </button>
-            <button className={filter === 'approval' ? 'on' : ''} onClick={() => setFilter('approval')}>
-              Approvals ({approvalCount})
+            <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => setFilter('approval')}>
+              Approvals <span className={`tabular ${approvalCount > 0 ? 'text-warning-foreground' : 'text-muted-foreground'}`}>{approvalCount}</span>
             </button>
           </div>
         </div>
-        {error && <div className="error-line">{error}</div>}
-        {visible.length === 0 && <div className="empty">No tasks here yet. Assign one from the Office or Tasks tab.</div>}
-        {visible.map((t) => (
-          <button key={t.id} className={`task-item ${selected?.id === t.id ? 'selected' : ''}`} onClick={() => onSelect(t.id)}>
-            <div className="task-item-top">
-              <span className="dot" style={{ background: departmentColor(t.dept) }} />
-              <span className="task-title">{t.title}</span>
-              <span className={`badge status-${t.status}`}>{STATUS_LABEL[t.status]}</span>
-            </div>
-            <div className="task-item-meta">
-              {agentName(agents, t.agent)} · {t.source}
-              {t.team ? ' · team' : ''} · {timeAgo(t.createdAt, now)}
-              {t.costUsd !== undefined ? ` · $${t.costUsd.toFixed(3)}` : ''}
-            </div>
-          </button>
-        ))}
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {visible.length === 0 && (
+          <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+            {filter === 'approval' ? 'Nothing is waiting for your approval.' : 'No tasks here yet. Assign one from the composer above.'}
+          </div>
+        )}
+        <div className="flex max-h-[62svh] flex-col gap-1.5 overflow-y-auto pr-0.5">
+          {visible.map((t) => (
+            <button key={t.id} type="button" className="pick-card !py-2.5" data-selected={selected?.id === t.id} onClick={() => onSelect(t.id)}>
+              <div className="flex items-start gap-2">
+                <span className="status-dot mt-1.5 !h-2 !w-2" style={{ background: departmentColor(t.dept) }} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[0.8rem] leading-snug font-medium text-foreground">{t.title}</span>
+                  <span className="mt-1 block text-[0.68rem] text-muted-foreground">
+                    {agentName(agents, t.agent)} · {t.source}
+                    {t.team ? ' · team' : ''} · {timeAgo(t.createdAt, now)}
+                    {t.costUsd !== undefined ? ` · $${t.costUsd.toFixed(3)}` : ''}
+                  </span>
+                </span>
+                <Badge variant={statusBadgeVariant(t.status)} size="sm" radius="full" className="mt-0.5 shrink-0">
+                  {statusLabel(t.status)}
+                </Badge>
+              </div>
+            </button>
+          ))}
+        </div>
       </div>
-      <div className="board-detail">
+
+      <div className="surface flex min-h-[420px] min-w-0 flex-col gap-4 p-4 sm:p-5">
         {!selected ? (
-          <div className="empty">Select a task to see its run log and output.</div>
+          <div className="grid flex-1 place-items-center text-sm text-muted-foreground">Select a task to see its run log and output.</div>
         ) : (
           <>
-            <div className="detail-head">
-              <div>
-                <h2>{selected.title}</h2>
-                <div className="task-item-meta">
-                  <span className={`badge status-${selected.status}`}>{STATUS_LABEL[selected.status]}</span> · {agentName(agents, selected.agent)} ·{' '}
-                  {selected.projectId ?? 'default project'} · created {timeAgo(selected.createdAt, now)}
-                  {selected.startedAt ? ` · started ${timeAgo(selected.startedAt, now)}` : ''}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[1.05rem] leading-snug font-semibold tracking-tight text-foreground">{selected.title}</h2>
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.72rem] text-muted-foreground">
+                  <Badge variant={statusBadgeVariant(selected.status)} size="sm" radius="full">
+                    {statusLabel(selected.status)}
+                  </Badge>
+                  <span>{agentName(agents, selected.agent)}</span>
+                  <span>·</span>
+                  <span>{selected.projectId ?? 'default project'}</span>
+                  <span>·</span>
+                  <span>created {timeAgo(selected.createdAt, now)}</span>
+                  {selected.startedAt ? <span>· started {timeAgo(selected.startedAt, now)}</span> : null}
                 </div>
               </div>
-              <div className="detail-actions">
+              <div className="flex flex-wrap items-center gap-2">
                 {selected.status === 'waiting_approval' && (
                   <>
-                    <button className="primary" disabled={busy !== null} onClick={() => void act(selected.id, 'approve')}>
-                      {busy === `${selected.id}:approve` ? 'Pushing…' : 'Approve push' + (selected.branch ? ` / PR` : '')}
-                    </button>
-                    <button className="danger" disabled={busy !== null} onClick={() => void act(selected.id, 'reject')}>
+                    <Button disabled={busy !== null} onClick={() => void act(selected.id, 'approve')} className="gap-1.5">
+                      <Icon name="check" size={14} />
+                      {busy === `${selected.id}:approve` ? 'Pushing…' : 'Approve push' + (selected.branch ? ' / PR' : '')}
+                    </Button>
+                    <Button variant="destructive" disabled={busy !== null} onClick={() => void act(selected.id, 'reject')}>
                       Reject
-                    </button>
+                    </Button>
                   </>
                 )}
                 {(selected.status === 'queued' || selected.status === 'scheduled') && (
-                  <button className="danger" disabled={busy !== null} onClick={() => void act(selected.id, 'cancel')}>
+                  <Button variant="destructive" disabled={busy !== null} onClick={() => void act(selected.id, 'cancel')}>
                     Cancel
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
-            {selected.approval && <div className="approval-box">⚠ {selected.approval.reason}</div>}
-            {selected.error && <div className="error-line">{selected.error}</div>}
+
+            {selected.approval && (
+              <Alert variant="warning">
+                <AlertTitle>Your approval is needed</AlertTitle>
+                <AlertDescription className="mt-1 block">{selected.approval.reason}</AlertDescription>
+              </Alert>
+            )}
+            {selected.error && (
+              <Alert variant="destructive">
+                <AlertTitle>Run error</AlertTitle>
+                <AlertDescription className="mt-1 block">{selected.error}</AlertDescription>
+              </Alert>
+            )}
             {selected.prUrl && (
-              <a className="pr-link" href={selected.prUrl} target="_blank" rel="noreferrer">
-                Open pull request ↗
+              <a
+                className="inline-flex w-fit items-center gap-1.5 text-[0.8rem] font-medium text-primary underline-offset-4 hover:underline"
+                href={selected.prUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open pull request <Icon name="external" size={13} />
               </a>
             )}
-            <div className="prompt-box">
-              <div className="label">Task</div>
-              <div className="pre-wrap">{selected.text}</div>
-            </div>
-            {selected.output && (
-              <div className="output-box">
-                <div className="label">Result</div>
-                <div className="pre-wrap">{selected.output}</div>
+
+            <div className="grid gap-3 xl:grid-cols-2">
+              <div className="rounded-xl border border-border/70 bg-black/20 p-3.5">
+                <div className="mb-1.5 text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Task</div>
+                <div className="text-[0.8rem] leading-relaxed whitespace-pre-wrap text-foreground/85">{selected.text}</div>
               </div>
-            )}
-            <div className="log-box">
-              <div className="label">Run log</div>
-              {selected.logs.length === 0 && <div className="empty">No log entries yet.</div>}
+              {selected.output && (
+                <div className="rounded-xl border border-success/20 bg-success/[0.04] p-3.5">
+                  <div className="mb-1.5 text-[0.62rem] font-semibold tracking-[0.12em] text-success-foreground uppercase">Result</div>
+                  <div className="text-[0.8rem] leading-relaxed whitespace-pre-wrap text-foreground/85">{selected.output}</div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-border/70 bg-black/20 p-3.5">
+              <div className="mb-2 text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Run log</div>
+              {selected.logs.length === 0 && <div className="py-3 text-xs text-muted-foreground">No log entries yet.</div>}
               {selected.logs.map((l, i) => (
                 <div key={i} className={`log-line log-${l.kind}`}>
-                  <span className="log-agent">{l.agentId ? agentName(agents, l.agentId) : 'office'}</span>
+                  <span className="log-agent">{l.agentId ? agentName(agents, l.agentId) : 'Office'}</span>
                   <span className="log-kind">{l.kind}</span>
                   <span className="log-text">{l.text}</span>
                 </div>
