@@ -13,10 +13,19 @@ Closes #
 
 ## Verification
 
+GitHub Actions is disabled on this repository — local `npm run verify` is the merge gate. Run it
+and paste the summary here.
+
 - [ ] `npm run typecheck`
 - [ ] `npm test`
 - [ ] `npm run check`
+- [ ] `npm run specs:validate`
 - [ ] `npm run build`
+- [ ] `npm run verify` output:
+
+```text
+
+```
 
 ## Screenshots / notes
 

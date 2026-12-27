@@ -24,6 +24,8 @@ Behaviour is specified with OpenSpec in `openspec/`.
   `node_modules`, `dist`, `data`.
 - **Do not edit `vendor/openspec/`.** It is an upstream source snapshot with `.git` removed. The
   CLI is the pinned devDependency `@fission-ai/openspec` (`npx openspec …`).
+- **No GitHub Actions.** The owner has disabled GitHub Actions on this repository. Do not add
+  workflow files or gate merges on hosted CI; local `npm run verify` is the required merge gate.
 
 ## OpenSpec-first workflow
 
@@ -57,8 +59,10 @@ Every piece of work is tracked on GitHub:
    and reference the issue.
 4. Open a PR with `gh pr create`; the body must include `Closes #<issue>` and complete the PR
    template (spec update, approval gate unchanged, verification commands).
-5. CI (`.github/workflows/ci.yml`) must pass: typecheck, tests, check, OpenSpec validation, build.
-6. Do not push directly to `main`; merge via PR after checks pass.
+5. Run `npm run verify` locally (typecheck, tests, check, OpenSpec validation, build). GitHub
+   Actions is disabled, so this local run is the merge gate — paste the result in the PR checklist.
+6. Do not push directly to `main`; merge via PR after `npm run verify` passes and the PR checklist
+   is complete.
 
 ## Commands
 
@@ -68,7 +72,7 @@ npm test            # vitest run
 npm run check       # validate config, roster, brain, skills, routines, projects
 npm run specs:validate
 npm run build       # vite build → dist/
-npm run verify      # all of the above (without dev server)
+npm run verify      # local merge gate: typecheck, test, check, specs:validate, build
 npm start           # server on http://127.0.0.1:4520
 npm run dev:server  # server watch mode
 npm run dev         # Vite dev server on 5173 (proxies /api and /ws to 4520)

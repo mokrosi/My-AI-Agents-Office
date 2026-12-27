@@ -16,6 +16,8 @@ context: |
     or gh pr create/merge to the Claude Code tool allowlist.
   - Do not commit secrets, data/ runtime files, node_modules, dist or local overrides
     (office.config.local.json, office.agents.local.json).
+  - GitHub Actions is disabled on this repository. Do not add workflow files or rely on hosted CI;
+    local `npm run verify` (typecheck, tests, check, specs validation, build) is the merge gate.
   - Specs in openspec/specs/ are the source of truth for observable behaviour. Update the spec
     first, then the implementation and tests.
   - The OpenSpec CLI is a devDependency (@fission-ai/openspec); the upstream source snapshot is
@@ -38,7 +40,7 @@ rules:
 operations:
   apply:
     guidance:
-      - Run typecheck, tests, check and build after changing server or shared code.
+      - Run `npm run verify` locally after changing server or shared code; GitHub Actions is disabled.
       - Keep the approval gate intact; add or update tests when behaviour changes.
   archive:
     guidance:

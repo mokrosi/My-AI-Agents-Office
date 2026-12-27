@@ -59,7 +59,9 @@ OpenSpec changes move through: **explore** (optional) → **propose** → **appl
    npm run verify          # typecheck, tests, check, specs:validate, build
    ```
 
-   Update task checkboxes as you finish them (`- [x]` — only `x` counts as complete).
+   GitHub Actions is disabled on this repository, so there is no hosted CI run: `npm run verify`
+   is the merge gate and its result belongs in the PR checklist. Update task checkboxes as you
+   finish them (`- [x]` — only `x` counts as complete).
 
 3. **Validate**:
 

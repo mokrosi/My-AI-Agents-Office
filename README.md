@@ -302,8 +302,9 @@ workflow, and [`AGENTS.md`](AGENTS.md) for agent instructions.
 | `npm run specs:validate` | `openspec validate --all --strict` |
 | `npm run hooks:install` / `hooks:uninstall` | Install/remove the Claude Code hook relay |
 
-CI (`.github/workflows/ci.yml`) runs typecheck, tests, office check, OpenSpec validation and build
-on pushes and pull requests to `main`.
+GitHub Actions is disabled on this repository. `npm run verify` is the merge gate: run it locally
+(typecheck, tests, office check, OpenSpec strict validation and production build) before opening
+or merging a PR, and record the result in the PR checklist. No hosted CI workflow is used.
 
 ## Project structure
 
@@ -322,7 +323,7 @@ docs/             Architecture and OpenSpec workflow docs
 office.agents.json 22-seat / 5-pod roster
 routines.json     Engineering routines
 office.config.json Default office configuration
-.github/          CI workflow, issue templates, PR template
+.github/          Issue templates and PR template (GitHub Actions disabled; verify locally)
 ```
 
 ## Safety notes
