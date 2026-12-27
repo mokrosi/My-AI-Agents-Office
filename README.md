@@ -287,6 +287,22 @@ This project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec) for spec-dr
 Do not edit files under `vendor/openspec/`. See [`docs/openspec.md`](docs/openspec.md) for the
 workflow, and [`AGENTS.md`](AGENTS.md) for agent instructions.
 
+## Vendored references
+
+Reference repositories are kept as read-only source snapshots under `vendor/` with their `.git`
+directories and remotes removed, so this project has a single origin and works offline:
+
+| Path | Upstream | License | Used for |
+| --- | --- | --- | --- |
+| `vendor/openspec/` | [Fission-AI/OpenSpec](https://github.com/Fission-AI/OpenSpec) | MIT | OpenSpec CLI reference source (runnable CLI is the pinned devDependency) |
+| `vendor/better-ui/` | [jakubkrehel/skills](https://github.com/jakubkrehel/skills) | MIT | `better-ui` design/polish rules (surfaces, icons, layout, typography, motion, accessibility) |
+| `vendor/impeccable/` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | Impeccable craft floor, polish and audit guidance |
+| `vendor/ClaudeAnimationBase/` | [JohnHeibel/ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase) | MIT | Clawd (Claude) character design, palette, expressions and animation principles |
+
+Do not edit files under `vendor/`. The UI/3D polish work applies these references in our own
+Three.js code: Clawd is rebuilt procedurally in Three.js (rather than using the upstream p5.js
+renderer) following the character design and animation principles from `ClaudeAnimationBase`.
+
 ## Scripts
 
 | Script | What it does |
@@ -318,7 +334,7 @@ brain/            Engineering handbook notes (markdown + wiki links)
 skills/           Shipped skill playbooks (SKILL.md)
 tests/            Vitest suites (config, roster, skills, routines, live, runner, tasks, hooks)
 openspec/         OpenSpec specs, config.yaml, changes and archive
-vendor/openspec/  Upstream OpenSpec source snapshot without .git
+vendor/           Read-only reference snapshots without .git: openspec, better-ui, impeccable, ClaudeAnimationBase
 docs/             Architecture and OpenSpec workflow docs
 office.agents.json 22-seat / 5-pod roster
 routines.json     Engineering routines
@@ -342,4 +358,11 @@ office.config.json Default office configuration
 - Built on the original agents-office concept and refactored into a coding-agent office.
 - [OpenSpec](https://github.com/Fission-AI/OpenSpec) by Fission AI (MIT); a source snapshot is
   vendored at `vendor/openspec`.
+- [better-ui](https://github.com/jakubkrehel/skills) by Jakub Krehel (MIT), vendored at
+  `vendor/better-ui`.
+- [Impeccable](https://github.com/pbakaus/impeccable) by Paul Bakaus (Apache-2.0), vendored at
+  `vendor/impeccable`; see its `NOTICE.md` for third-party notices.
+- [ClaudeAnimationBase](https://github.com/JohnHeibel/ClaudeAnimationBase) by John Heibel (MIT),
+  vendored at `vendor/ClaudeAnimationBase`; Clawd's design and animation principles are adapted to
+  Three.js in the office scene.
 - Architecture ideas inspired by [Claude-Office](https://github.com/W17ant/Claude-Office) (MIT).

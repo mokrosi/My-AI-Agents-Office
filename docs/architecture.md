@@ -106,8 +106,12 @@ detected by mtime and reloaded.
 
 - `src/main.tsx` mounts `App`; `src/App.tsx` holds WebSocket state sync, tabs and selection state.
 - `src/components/OfficeScene.tsx` builds the three.js scene once (orthographic isometric camera,
-  orbit controls, lights, floor, pods, central table, server rack, per-seat desk/character/ring)
-  and updates status colors/animations from props; raycasting selects seats.
+  orbit controls, lights, floor, pods, central table, server rack, per-seat desk/Clawd
+  character/status ring) and updates status colors/animations from props; raycasting selects
+  seats and crisp DOM overlay buttons provide accessible seat/pod labels.
+- `src/components/Clawd.ts` builds the Clawd (Claude) character procedurally in Three.js from the
+  design and animation principles in `vendor/ClaudeAnimationBase` (clay body tinted by pod, four
+  stubby legs, arm nubs, slit eyes, lead crown and status-driven poses).
 - Panels: `Composer`, `TaskBoard`, `TeamPanel`, `LivePanel`, `RoutinesPanel`, `SkillsPanel`,
   `BrainPanel`, `ProjectsPanel`, `Inspector`.
 - `src/styles.css` contains design tokens and all styling.
@@ -126,6 +130,13 @@ detected by mtime and reloaded.
 | `data/routines.json` | no | Routine run state |
 | `brain/` | yes | Engineering handbook notes |
 | `skills/` | yes | Shipped skill playbooks |
+
+## Vendored references
+
+`vendor/` holds read-only reference snapshots cloned with `.git` and remotes removed:
+`vendor/openspec` (MIT), `vendor/better-ui` (MIT), `vendor/impeccable` (Apache-2.0) and
+`vendor/ClaudeAnimationBase` (MIT). They are not runtime dependencies of the app; their guidance
+and character/animation design are applied in our own TypeScript + Three.js code.
 
 ## Testing strategy
 

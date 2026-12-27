@@ -21,7 +21,10 @@ context: |
   - Specs in openspec/specs/ are the source of truth for observable behaviour. Update the spec
     first, then the implementation and tests.
   - The OpenSpec CLI is a devDependency (@fission-ai/openspec); the upstream source snapshot is
-    vendored at vendor/openspec with its git remote removed. Do not edit vendor/openspec.
+    vendored at vendor/openspec with its git remote removed. Do not edit anything under vendor/
+    (read-only reference snapshots: openspec, better-ui, impeccable, ClaudeAnimationBase).
+  - The UI/3D scene uses Three.js. Clawd (Claude) character animation principles come from
+    vendor/ClaudeAnimationBase but are implemented procedurally in Three.js, not p5.js.
   - Out-of-scope for this repo: Electron desktop shell, SQLite persistence, multi-language UI,
     seasonal skins, external SaaS connectors and MCP integrations.
 
