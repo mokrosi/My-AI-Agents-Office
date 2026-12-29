@@ -12,12 +12,15 @@ let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
   raw += chunk;
-  if (raw.length > 200_000) raw = raw.slice(0, 200_000);
+  if (raw.length > 20_000_000) raw = raw.slice(0, 20_000_000);
 });
 process.stdin.on('end', async () => {
   try {
     const payload = JSON.parse(raw || '{}');
     if (payload && typeof payload === 'object') {
+      // The office never shows tool output, and large values would be rejected by the server.
+      delete payload.tool_response;
+      if (JSON.stringify(payload.tool_input ?? '').length > 20_000) delete payload.tool_input;
       await fetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

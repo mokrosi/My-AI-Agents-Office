@@ -59,6 +59,6 @@ not runtime dependencies; their guidance is applied in our own TypeScript / CSS 
 
 ## Assets
 
-All textures in the office scene (wood floor, sunset skyline, code screens, whiteboard, poster) are
+All textures in the office scene (floor tiles, city skyline, code screens, video wall, reception sign) are
 drawn at runtime on `<canvas>` in `src/office/textures.ts` — no external image, model, audio or font
 files are bundled beyond the Geist Fontsource package listed above.

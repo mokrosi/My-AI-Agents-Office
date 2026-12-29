@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import type { Agent, AgentStatus, DepartmentId, OfficeState, WsMessage } from '../shared/types.ts';
+import type { Agent, AgentStatus, OfficeState, WsMessage } from '../shared/types.ts';
 import { PROVIDER_LIST, PROVIDERS, modelLabel } from '../shared/providers.ts';
 import { api } from './api.ts';
 import OfficeScene from './components/OfficeScene.tsx';
@@ -48,56 +48,56 @@ const TABS: { id: Tab; label: string; icon: IconName; title: string; description
     label: 'Office',
     icon: 'office',
     title: 'Office',
-    description: 'Your coding team’s HQ — watch every seat work, think and wait for approval.',
+    description: 'See what every seat is doing and what is waiting on you.',
   },
   {
     id: 'tasks',
     label: 'Tasks',
     icon: 'tasks',
     title: 'Tasks',
-    description: 'Assign work, follow run logs and approve or reject completed work.',
+    description: 'Assign work, read run logs, approve or reject.',
   },
   {
     id: 'team',
     label: 'Team',
     icon: 'team',
     title: 'Team',
-    description: '22 seats across five engineering pods — who does what.',
+    description: 'Who does what, pod by pod.',
   },
   {
     id: 'providers',
     label: 'Providers',
     icon: 'providers',
     title: 'Providers',
-    description: 'Linked coding-agent CLIs, their availability and the office default.',
+    description: 'The local CLIs your seats run on. Logins stay in each CLI.',
   },
   {
     id: 'live',
     label: 'Live',
     icon: 'live',
     title: 'Live sessions',
-    description: 'Claude Code terminals and office runs from all providers tracked in real time.',
+    description: 'Terminal sessions and office runs, as they happen.',
   },
   {
     id: 'routines',
     label: 'Routines',
     icon: 'routines',
     title: 'Routines',
-    description: 'Recurring work the office runs on its own clock.',
+    description: 'Recurring work, saved to routines.json.',
   },
   {
     id: 'skills',
     label: 'Skills',
     icon: 'skills',
     title: 'Skills',
-    description: 'Playbooks bound to seats and pods, with brain overrides.',
+    description: 'Playbooks bound to seats and pods. Brain skills override shipped ones.',
   },
   {
     id: 'brain',
     label: 'Brain',
     icon: 'brain',
     title: 'Brain',
-    description: 'Shared engineering notes every agent reads before it acts.',
+    description: 'Shared notes every agent reads before it acts.',
   },
   {
     id: 'projects',
@@ -127,12 +127,12 @@ function SidebarBrand({ name }: { name: string }) {
   return (
     <div className="flex items-center gap-2.5 px-1 py-1.5">
       <span className="brand-mark" aria-hidden>
-        {'{ }'}
+        <Icon name="office" size={16} />
       </span>
       {!collapsed && (
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.86rem] font-semibold tracking-tight text-sidebar-accent-foreground">{name}</div>
-          <div className="truncate text-xs text-muted-foreground">Coding team HQ · 5 pods</div>
+          <div className="truncate text-xs text-muted-foreground">Coding team</div>
         </div>
       )}
     </div>
@@ -141,67 +141,53 @@ function SidebarBrand({ name }: { name: string }) {
 
 function SidebarStatus({ state, connected }: { state: OfficeState | null; connected: boolean }) {
   const { state: sidebarState, isMobile, toggleSidebar } = useSidebar();
-  if (sidebarState === 'collapsed' && !isMobile) {
+  const collapsed = sidebarState === 'collapsed' && !isMobile;
+  const connection = connected ? 'Connected' : 'Reconnecting';
+  const toggle =
+    'inline-flex h-8 items-center gap-2 rounded-lg text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none';
+  if (collapsed) {
     return (
-      <div className="flex justify-center">
-        <button
-          type="button"
-          onClick={toggleSidebar}
-          className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
-          aria-label="Expand sidebar"
-          title="Expand sidebar (Ctrl/⌘ B)"
-        >
+      <div className="flex flex-col items-center gap-2">
+        <span className="status-dot" data-status={connected ? 'working' : 'error'} role="img" aria-label={connection} title={connection} />
+        <button type="button" onClick={toggleSidebar} className={`${toggle} size-8 justify-center`} aria-label="Expand sidebar" title="Expand sidebar (Ctrl/⌘ B)">
           <Icon name="chevronRight" size={14} />
         </button>
       </div>
     );
   }
-  const row = 'flex items-center justify-between gap-2 text-xs';
+  const row = 'flex items-center justify-between gap-2';
   return (
     <div className="flex flex-col gap-2">
-    <div className="rounded-xl border border-sidebar-border bg-white/[0.025] p-2.5">
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">System</span>
-        <span className="inline-flex items-center gap-1.5 text-xs text-sidebar-foreground">
-          <span className="status-dot" data-status={connected ? 'working' : 'error'} />
-          {connected ? 'Live' : 'Reconnecting'}
+      <dl className="flex flex-col gap-1.5 border-t border-sidebar-border px-2 pt-3 text-xs text-muted-foreground">
+        <div className={row}>
+          <dt>Server</dt>
+          <dd className="inline-flex items-center gap-1.5 text-sidebar-foreground" aria-live="polite">
+            <span className="status-dot" data-status={connected ? 'working' : 'error'} />
+            {connection}
+          </dd>
+        </div>
+        <div className={row}>
+          <dt>Default CLI</dt>
+          <dd className="inline-flex min-w-0 items-center gap-1.5 text-sidebar-foreground">
+            {state?.config.provider ? <ProviderMark provider={state.config.provider} size="sm" /> : null}
+            <span className="truncate">
+              {state?.config.provider ? `${PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · ${modelLabel(state.config.model)}` : '–'}
+            </span>
+          </dd>
+        </div>
+        <div className={row} title="Claude Code terminal hooks (npm run hooks:install)">
+          <dt>Terminal hooks</dt>
+          <dd className={state && !state.hooksInstalled ? 'text-warning-foreground' : 'text-sidebar-foreground'}>
+            {state ? (state.hooksInstalled ? 'On' : 'Off') : '–'}
+          </dd>
+        </div>
+      </dl>
+      <button type="button" onClick={toggleSidebar} className={`${toggle} px-2`} title="Collapse sidebar (Ctrl/⌘ B)">
+        <span aria-hidden className="inline-block rotate-180">
+          <Icon name="chevronRight" size={13} />
         </span>
-      </div>
-      <div className="flex flex-col gap-1 text-muted-foreground">
-        <div className={row}>
-          <span>Provider</span>
-          <span className="inline-flex items-center gap-1.5 text-sidebar-foreground">
-            {state ? <ProviderMark provider={state.config.provider} size="sm" /> : null}
-            {state ? (PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider) : '—'}
-          </span>
-        </div>
-        <div className={row}>
-          <span>Model</span>
-          <span className="font-mono text-xs text-sidebar-foreground">{state ? modelLabel(state.config.model) : '—'}</span>
-        </div>
-        <div className={row}>
-          <span>Terminal hooks</span>
-          <span className={state?.hooksInstalled ? 'text-success-foreground' : 'text-warning-foreground'}>
-            {state ? (state.hooksInstalled ? 'installed' : 'not installed') : '—'}
-          </span>
-        </div>
-        <div className={row}>
-          <span>Seats</span>
-          <span className="tabular text-sidebar-foreground">{state ? `${state.roster.agents.length} / 22` : '—'}</span>
-        </div>
-      </div>
-    </div>
-    <button
-      type="button"
-      onClick={toggleSidebar}
-      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
-      title="Collapse sidebar (Ctrl/⌘ B)"
-    >
-      <span aria-hidden className="inline-block rotate-180">
-        <Icon name="chevronRight" size={13} />
-      </span>
-      Collapse rail
-    </button>
+        Collapse sidebar
+      </button>
     </div>
   );
 }
@@ -210,24 +196,16 @@ function FloorGuide({
   agents,
   statuses,
   onPick,
-  pendingApprovals,
-  onOpenApprovals,
 }: {
   agents: Agent[];
   statuses: Record<string, AgentStatus>;
   onPick: (id: string) => void;
-  pendingApprovals: number;
-  onOpenApprovals: () => void;
 }) {
   return (
-    <aside className="surface flex flex-col gap-4 p-4">
-      <div>
-        <h2 className="text-sm font-semibold text-foreground">Floor guide</h2>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Hover a character to see who it is. Click a character, desk or pod tag to inspect a seat; click empty floor to clear it.
-        </p>
-      </div>
-      <ul className="flex flex-col gap-1.5">
+    <aside className="surface flex flex-col p-2" aria-label="Pods">
+      <h2 className="px-2 pt-2 pb-1 text-sm font-semibold text-foreground">Pods</h2>
+      <p className="px-2 pb-2 text-xs leading-relaxed text-muted-foreground">Pick a pod, or click any seat on the floor.</p>
+      <ul className="flex flex-col">
         {DEPARTMENTS.map((dept) => {
           const members = agents.filter((a) => a.department === dept.id);
           const lead = members.find((a) => a.lead) ?? members[0];
@@ -239,54 +217,32 @@ function FloorGuide({
             <li key={dept.id}>
               <button
                 type="button"
-                className="pick-card flex items-center gap-2.5 !py-2"
+                className="row-button flex items-center gap-2.5"
                 onClick={() => lead && onPick(lead.id)}
-                aria-label={`Inspect ${departmentLabel(dept.id)} pod lead`}
               >
                 <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(dept.id) }} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[0.8rem] font-medium text-foreground">{departmentLabel(dept.id)}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {members.length} seats · {lead ? agentDisplayName(lead.name) : 'empty'}
-                  </span>
+                <span className="min-w-0 flex-1 truncate text-[0.82rem] text-foreground">{departmentLabel(dept.id)}</span>
+                <span className={`tabular text-xs ${active > 0 ? 'text-success-foreground' : 'text-muted-foreground'}`}>
+                  {active > 0 ? `${active} of ${members.length} active` : `${members.length} seats`}
                 </span>
-                {active > 0 ? (
-                  <Badge variant="success-light" size="sm" radius="full">
-                    {active} active
-                  </Badge>
-                ) : (
-                  <span className="text-xs text-muted-foreground">idle</span>
-                )}
+                <span className="sr-only">, inspect pod lead</span>
               </button>
             </li>
           );
         })}
       </ul>
-      {pendingApprovals > 0 && (
-        <Alert variant="warning">
-          <AlertTitle>{pendingApprovals} awaiting your approval</AlertTitle>
-          <AlertDescription className="mt-1 block">
-            <span className="text-muted-foreground">Agent work is waiting for your review. Nothing is pushed or opened until you approve it.</span>
-            <Button size="sm" variant="outline" className="mt-2 w-full" onClick={onOpenApprovals}>
-              Review approvals
-            </Button>
-          </AlertDescription>
-        </Alert>
-      )}
-      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5">
-        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Provider characters</div>
+      <div className="mt-2 border-t border-border px-2 py-3">
+        <h3 className="mb-2 text-xs font-medium text-muted-foreground">Characters by CLI</h3>
         <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground">
           {PROVIDER_LIST.map((p) => (
             <li key={p.id} className="flex items-center gap-2">
               <ProviderMark provider={p.id} size="sm" />
-              <span className="font-medium text-foreground/85">{p.character}</span>
-              <span>· {p.label}</span>
+              <span className="text-foreground">{p.character}</span>
+              <span className="ml-auto">{p.label}</span>
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          Characters carry their CLI colour with a pod accent. Gold crowns mark pod leads; rings and monitor glow show live status.
-        </p>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">A gold crown marks a pod lead. Floor rings show live status.</p>
       </div>
     </aside>
   );
@@ -374,8 +330,6 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-
-
   useEffect(() => {
     let closed = false;
     let ws: WebSocket | null = null;
@@ -415,7 +369,12 @@ export default function App() {
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
-      ws?.close();
+      // Closing a socket that is still connecting logs a browser warning; close it once it opens.
+      const socket = ws;
+      if (socket?.readyState === WebSocket.CONNECTING) {
+        socket.onopen = () => socket.close();
+        socket.onmessage = socket.onclose = socket.onerror = null;
+      } else socket?.close();
     };
   }, []);
 
@@ -437,7 +396,9 @@ export default function App() {
 
   const selectedAgent = useMemo(() => state?.roster.agents.find((a) => a.id === selectedAgentId) ?? null, [state, selectedAgentId]);
   const selectedAgentStatus = selectedAgentId ? state?.agentStatus[selectedAgentId] : undefined;
-  const selectedAgentTask = selectedAgentStatus?.taskId ? state?.tasks.find((t) => t.id === selectedAgentStatus.taskId) : undefined;
+  // Fall back to the newest task for the seat: an idle status carries no taskId, e.g. while waiting for approval.
+  const selectedAgentTask =
+    state?.tasks.find((t) => t.id === selectedAgentStatus?.taskId) ?? state?.tasks.find((t) => t.agent === selectedAgentId);
 
   const pendingApprovals = state?.tasks.filter((t) => t.status === 'waiting_approval').length ?? 0;
   const runningTasks = state?.tasks.filter((t) => t.status === 'running' || t.status === 'queued').length ?? 0;
@@ -461,18 +422,24 @@ export default function App() {
         className="h-svh overflow-hidden"
         style={{ '--sidebar-width': '15.5rem', '--sidebar-width-icon': '3.5rem' } as CSSProperties}
       >
-        <a href="#office-main" className="skip-link">
+        <a
+          href="#office-main"
+          className="skip-link"
+          onClick={(e) => {
+            // The hash drives the active tab, so move focus without changing it.
+            e.preventDefault();
+            document.getElementById('office-main')?.focus();
+          }}
+        >
           Skip to main content
         </a>
         <Sidebar collapsible="icon" className="app-sidebar">
+          <nav aria-label="Office" className="contents">
           <SidebarHeader className="px-3 pt-3 pb-1">
             <SidebarBrand name={state?.config.name ?? 'Coding Agents Office'} />
           </SidebarHeader>
           <SidebarContent className="overscroll-contain">
-            <SidebarGroup className="px-2.5 pt-2">
-              <SidebarGroupLabel className="px-2 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                Workspace
-              </SidebarGroupLabel>
+            <SidebarGroup className="px-2.5 pt-3">
               <SidebarGroupContent>
                 <NavMenu tab={tab} pendingApprovals={pendingApprovals} activeSessions={activeSessions} onSelectTab={selectTab} />
               </SidebarGroupContent>
@@ -481,36 +448,35 @@ export default function App() {
           <SidebarFooter className="gap-2 px-3 pb-3">
             <SidebarStatus state={state} connected={connected} />
           </SidebarFooter>
+          </nav>
         </Sidebar>
 
         <SidebarInset className="h-svh min-h-0 min-w-0 overflow-hidden">
-          <header className="app-header z-20 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
+          <header className="app-header z-20 flex shrink-0 items-center gap-3 px-4 py-2.5 sm:px-6">
             <SidebarTrigger className="-ml-1 text-muted-foreground" aria-label="Toggle navigation" />
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-lg font-semibold tracking-tight text-foreground">{currentTab.title}</h1>
+              <h1 className="truncate text-base font-semibold tracking-tight text-foreground">{currentTab.title}</h1>
               <p className="hidden truncate text-xs text-muted-foreground sm:block">{currentTab.description}</p>
             </div>
-            {state && (
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                {pendingApprovals > 0 && (
-                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-xs tabular text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
-                    <Icon name="alert" size={13} />
-                    {pendingApprovals} approval{pendingApprovals === 1 ? '' : 's'}
-                  </Button>
-                )}
-                <Badge variant="outline" radius="full" size="lg" className="gap-1.5 font-mono text-xs text-muted-foreground">
-                  <ProviderMark provider={state.config.provider} size="sm" />
-                  {PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · {modelLabel(state.config.model)}
-                </Badge>
-                <Badge variant={state.hooksInstalled ? 'success-light' : 'warning-light'} radius="full" size="lg" title="Claude Code terminal hooks (npm run hooks:install)">
-                  <span className="status-dot !h-1.5 !w-1.5" data-status={state.hooksInstalled ? 'working' : 'waiting'} />
-                  hooks {state.hooksInstalled ? 'on' : 'off'}
-                </Badge>
-                <Badge variant={connected ? 'success-light' : 'destructive-light'} radius="full" size="lg" aria-live="polite">
-                  <span className="status-dot !h-1.5 !w-1.5" data-status={connected ? 'working' : 'error'} />
-                  {connected ? 'live' : 'reconnecting'}
-                </Badge>
-              </div>
+            {state && !connected && (
+              <Badge variant="destructive-light" radius="full" size="lg" role="status">
+                <span className="status-dot !h-1.5 !w-1.5" data-status="error" />
+                Reconnecting
+              </Badge>
+            )}
+            {pendingApprovals > 0 && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="tabular h-8 border-warning/40 bg-warning/10 text-xs text-warning-foreground hover:bg-warning/20"
+                onClick={() => {
+                  setSelectedTaskId(state?.tasks.find((t) => t.status === 'waiting_approval')?.id ?? null);
+                  selectTab('tasks');
+                }}
+              >
+                <Icon name="alert" size={13} />
+                {pendingApprovals} to approve
+              </Button>
             )}
           </header>
 
@@ -529,77 +495,73 @@ export default function App() {
                 </Alert>
               )}
 
+              {state && !state.providers && (
+                <Alert variant="warning">
+                  <AlertTitle>Restart the office server</AlertTitle>
+                  <AlertDescription className="mt-1 block">
+                    The running server is older than this page. Stop it with Ctrl+C, then run npm start.
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {!state ? (
                 loadError ? null : <LoadingView />
               ) : (
                 <div key={tab} className="view-enter flex flex-col gap-4">
                   {tab === 'office' && (
-                    <>
-                      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-                        <div className="flex min-w-0 flex-col gap-3">
-                          <div className="office-stage">
-                            <OfficeScene
-                              agents={state.roster.agents}
-                              statuses={state.agentStatus}
-                              selectedId={selectedAgentId}
-                              onSelect={setSelectedAgentId}
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-xs text-muted-foreground">
-                            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5" aria-label="Status legend">
-                              {LEGEND.map((l) => (
-                                <span key={l.status} className="inline-flex items-center gap-1.5">
-                                  <span className="legend-dot" data-status={l.status} />
-                                  {l.label}
-                                </span>
-                              ))}
-                            </div>
-                            <span className="ml-auto inline-flex items-center gap-3">
-                              <span className="tabular">{activeSeats} active seats</span>
-                              <span className="hidden text-muted-foreground/60 sm:inline">·</span>
-                              <span className="tabular">{runningTasks} tasks in flight</span>
-                            </span>
-                          </div>
+                    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_320px]">
+                      <div className="flex min-w-0 flex-col gap-3">
+                        <div className="office-stage">
+                          <OfficeScene
+                            agents={state.roster.agents}
+                            config={state.config}
+                            tasks={state.tasks}
+                            statuses={state.agentStatus}
+                            selectedId={selectedAgentId}
+                            onSelect={setSelectedAgentId}
+                          />
                         </div>
-                        <div className="self-start xl:sticky xl:top-0">
-                          {selectedAgent ? (
-                            <Inspector
-                              agent={selectedAgent}
-                              config={state.config}
-                              status={selectedAgentStatus}
-                              task={selectedAgentTask}
-                              onOpenTask={openTask}
-                              onClose={() => setSelectedAgentId(null)}
-                            />
-                          ) : (
-                            <FloorGuide
-                              agents={agents}
-                              statuses={statuses}
-                              onPick={setSelectedAgentId}
-                              pendingApprovals={pendingApprovals}
-                              onOpenApprovals={() => selectTab('tasks')}
-                            />
-                          )}
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-1 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5" role="group" aria-label="Status legend">
+                            {LEGEND.map((l) => (
+                              <span key={l.status} className="inline-flex items-center gap-1.5">
+                                <span className="legend-dot" data-status={l.status} />
+                                {l.label}
+                              </span>
+                            ))}
+                          </div>
+                          <span className="tabular ml-auto">
+                            {activeSeats} active {activeSeats === 1 ? 'seat' : 'seats'} · {runningTasks} {runningTasks === 1 ? 'task' : 'tasks'} in flight
+                          </span>
                         </div>
+                        <Composer
+                          agents={state.roster.agents}
+                          config={state.config}
+                          seatId={selectedAgent?.id ?? null}
+                          onCreated={setSelectedTaskId}
+                        />
                       </div>
-                      <Composer
-                        agents={state.roster.agents}
-                        config={state.config}
-                        initialDept={(selectedAgent?.department as DepartmentId | undefined) ?? 'engineering'}
-                        initialAgent={selectedAgent && !selectedAgent.lead ? selectedAgent.id : null}
-                        onCreated={(id) => setSelectedTaskId(id)}
-                      />
-                    </>
+                      <div className="self-start xl:sticky xl:top-0 xl:max-h-[calc(100svh-6rem)] xl:overflow-y-auto">
+                        {selectedAgent ? (
+                          <Inspector
+                            key={selectedAgent.id}
+                            agent={selectedAgent}
+                            config={state.config}
+                            status={selectedAgentStatus}
+                            task={selectedAgentTask}
+                            onOpenTask={openTask}
+                            onClose={() => setSelectedAgentId(null)}
+                          />
+                        ) : (
+                          <FloorGuide agents={agents} statuses={statuses} onPick={setSelectedAgentId} />
+                        )}
+                      </div>
+                    </div>
                   )}
 
                   {tab === 'tasks' && (
                     <>
-                      <Composer
-                        compact
-                        agents={state.roster.agents}
-                        config={state.config}
-                        onCreated={(id) => setSelectedTaskId(id)}
-                      />
+                      <Composer agents={state.roster.agents} config={state.config} onCreated={setSelectedTaskId} />
                       <TaskBoard
                         tasks={state.tasks}
                         agents={state.roster.agents}
@@ -624,7 +586,7 @@ export default function App() {
                     />
                   )}
 
-                  {tab === 'providers' && <ProvidersPanel providers={state.providers} config={state.config} />}
+                  {tab === 'providers' && state.providers && <ProvidersPanel providers={state.providers} config={state.config} />}
 
                   {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={now} />}
 

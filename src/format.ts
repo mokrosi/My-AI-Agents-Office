@@ -120,3 +120,13 @@ export function filterTasks<T extends { status: string }>(tasks: readonly T[], f
   if (filter === 'active') return tasks.filter((t) => t.status === 'running' || t.status === 'queued' || t.status === 'scheduled');
   return [...tasks];
 }
+
+/** A server-valid routine id (`^[a-z]…`, max 32) that is unique even for non-Latin or digit-led titles. */
+export function routineId(title: string, taken: string[]): string {
+  let base = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (!/^[a-z]/.test(base)) base = base ? `routine-${base}` : 'routine';
+  base = base.slice(0, 28).replace(/-+$/, '');
+  let id = base;
+  for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`;
+  return id;
+}

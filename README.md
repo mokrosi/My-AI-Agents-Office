@@ -1,7 +1,7 @@
 # Coding Agents Office
 
 A virtual office for a **coding AI agent team**. It links local coding-agent CLIs — Claude Code,
-Codex, OpenCode, Cursor Agent and Agy (Antigravity) — to seats in an isometric 3D office, runs
+Codex, OpenCode, Cursor Agent and Agy (Antigravity) — to seats in an isometric 3D company headquarters, runs
 tasks on your git repositories, visualizes Claude Code terminal sessions live, and keeps risky
 actions — push, pull request, merge, deploy — behind an owner approval gate.
 
@@ -11,6 +11,18 @@ engineering pods with 22 seats: Engineering, Quality, Review, DevOps and Mainten
 
 Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpec); see
 [`openspec/`](openspec/) and [`docs/openspec.md`](docs/openspec.md).
+
+![The five office characters: Clawd for Claude Code, Forge for Codex, Nomad for OpenCode, Pointer for Cursor Agent and Orbit for Agy](docs/images/characters.png)
+
+| Character | Coding CLI | How to spot them |
+| --- | --- | --- |
+| Clawd | Claude Code (`claude`) | Clay block on four stubby legs |
+| Forge | Codex (`codex`) | Green, visor, antenna and ear bolts |
+| Nomad | OpenCode (`opencode`) | Explorer hat, scarf and backpack |
+| Pointer | Cursor Agent (`cursor-agent`) | Purple, with a mouse cursor overhead |
+| Orbit | Agy (`agy`) | Round, circled by a ring and moon |
+
+The office drives these CLIs directly, each with its own login. It needs no model API keys.
 
 ## Features
 
@@ -43,9 +55,9 @@ Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpe
   playbooks (`skills/`) bound to seats or pods, with brain overrides and prompt injection.
 - **Projects UI** — add/remove local git repositories at runtime; saved to
   `office.config.local.json`.
-- **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: one warm wood-floor office
-  with cut-away walls, sunset windows, door, whiteboard, clock, coffee bar, server rack, plants, a
-  meeting nook and five colour-coded pod rugs holding 22 desks. Each provider has a distinct
+- **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: a company floor with city
+  glazing, a video wall showing live office numbers, a glass boardroom and server room, reception,
+  pantry, phone booths and five colour-coded pod carpets holding 22 dual-monitor workstations. Each provider has a distinct
   procedural character — Claude **Clawd**, Codex **Forge**, OpenCode **Nomad**, Cursor **Pointer**
   and Agy **Orbit** — with pod-colour accents and per-status animations (idle breathing and
   blinks, thinking sway with dots, working typing with monitor glow, waiting hops with an
@@ -406,6 +418,14 @@ office.config.json Default office configuration
 ```
 
 ## Safety notes
+
+- The server answers only requests addressed to `127.0.0.1`/`localhost`, and refuses browser
+  requests from other origins, so a website you visit cannot drive the office.
+- Agent processes get a git environment whose network push URLs are dead, and Claude Code is also given a
+  deny list for push, PR, merge and publish. This stops accidents; it is **not a sandbox**. Cursor
+  Agent and OpenCode run with auto-approval, and any agent allowed to run `node` or `python` could
+  work around it. Run the office in a container or VM for code or prompts you do not trust.
+- Restart `npm start` after updating: a running server keeps the old code.
 
 - The server binds to `127.0.0.1` by default and has no authentication; do not expose it to
   untrusted networks.

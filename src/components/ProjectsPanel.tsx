@@ -64,16 +64,7 @@ export default function ProjectsPanel({ config }: Props) {
   };
 
   return (
-    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Projects</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Git repositories the agents may work on · saved to office.config.local.json.</p>
-        </div>
-        <Badge variant="outline" radius="full" size="lg" className="tabular">
-          {config.projects.length} project{config.projects.length === 1 ? '' : 's'}
-        </Badge>
-      </div>
+    <div className="flex flex-col gap-4">
       {error && (
         <Alert variant="destructive" id="projects-error">
           <AlertDescription>{error}</AlertDescription>
@@ -85,11 +76,11 @@ export default function ProjectsPanel({ config }: Props) {
           void add();
         }}
         noValidate
-        className="rounded-xl border border-border/80 bg-white/[0.02] p-3.5"
+        className="rounded-xl border border-border bg-card p-3.5"
       >
         <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_auto] md:items-end">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Name</span>
+            <span className="field-label">Name</span>
             <Input
               ref={nameRef}
               placeholder="my-app"
@@ -106,7 +97,7 @@ export default function ProjectsPanel({ config }: Props) {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Repository path</span>
+            <span className="field-label">Repository path</span>
             <Input
               ref={pathRef}
               placeholder="/path/to/repo"
@@ -134,9 +125,9 @@ export default function ProjectsPanel({ config }: Props) {
       )}
       <div className="flex flex-col gap-2.5">
         {config.projects.map((p) => (
-          <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-white/[0.02] px-3.5 py-3">
+          <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-3">
             <div className="flex min-w-0 items-start gap-3">
-              <span className="mt-0.5 grid size-9 flex-none place-items-center rounded-lg border border-border/70 bg-black/25 text-muted-foreground">
+              <span className="mt-0.5 grid size-9 flex-none place-items-center rounded-lg border border-border bg-background text-muted-foreground">
                 <Icon name="folder" size={16} />
               </span>
               <div className="min-w-0">
@@ -177,8 +168,8 @@ export default function ProjectsPanel({ config }: Props) {
           void remove(project.id);
         }}
       />
-      <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
-        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-xs">cwd</code> set to the chosen project using each seat’s local CLI (Claude Code allowlist, Codex workspace-write sandbox, or print-mode edits without push/PR/merge permissions). Push and pull requests happen only after you approve them.
+      <div className="rounded-xl border border-dashed border-border px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+        Agents run with <code className="rounded bg-muted px-1 py-0.5 text-xs">cwd</code> set to the chosen project using each seat’s local CLI (Claude Code allowlist, Codex workspace-write sandbox, or print-mode edits without push/PR/merge permissions). Push and pull requests happen only after you approve them.
       </div>
     </div>
   );

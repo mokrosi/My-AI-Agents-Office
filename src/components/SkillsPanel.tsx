@@ -57,20 +57,11 @@ export default function SkillsPanel({ skills }: Props) {
   }, [selected, attempt]);
 
   return (
-    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Skills</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">How-to playbooks bound to seats or pods · brain skills override shipped ones.</p>
-        </div>
-        <Badge variant="outline" radius="full" size="lg" className="tabular">
-          {skills.length} playbook{skills.length === 1 ? '' : 's'}
-        </Badge>
-      </div>
+    <div className="flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
         <div className="flex max-h-[70svh] flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
           {skills.map((s) => (
-            <button key={s.name} type="button" className="pick-card" data-selected={selected === s.name} onClick={() => setSelected(s.name)}>
+            <button key={s.name} type="button" className="pick-card" data-selected={selected === s.name} aria-pressed={selected === s.name} onClick={() => setSelected(s.name)}>
               <div className="flex items-center justify-between gap-2">
                 <strong className="font-mono text-[0.78rem] font-medium text-foreground">{s.name}</strong>
                 <Badge variant={s.source === 'brain' ? 'warning-light' : 'success-light'} size="sm" radius="full">
@@ -95,7 +86,7 @@ export default function SkillsPanel({ skills }: Props) {
           ))}
           {skills.length === 0 && <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No skills found in skills/ or the brain.</div>}
         </div>
-        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4" aria-busy={loading}>
+        <div className="min-h-[320px] min-w-0 rounded-xl border border-border bg-background p-4" aria-busy={loading}>
           <div role="status" aria-live="polite" className="sr-only">
             {loading ? 'Loading playbook…' : ''}
           </div>

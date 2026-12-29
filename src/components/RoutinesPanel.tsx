@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import type { Agent, DepartmentId, OfficeState, Routine, RoutineWhen } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentLabel, DEPARTMENTS } from '../departments.ts';
-import { agentDisplayName } from '../format.ts';
+import { agentDisplayName, routineId } from '../format.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -33,7 +33,7 @@ function describe(when: RoutineWhen): string {
 }
 
 export default function RoutinesPanel({ state }: Props) {
-  const { routines, routineState, agentStatus, now } = state;
+  const { routines, routineState, tasks, now } = state;
   const agents: Agent[] = state.roster.agents;
   const [actionError, setActionError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -88,17 +88,7 @@ export default function RoutinesPanel({ state }: Props) {
       textRef.current?.focus();
       return;
     }
-    const id = title
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 32);
-    if (!id || routines.some((r) => r.id === id)) {
-      setFormError('A routine with a similar title already exists — change the title.');
-      setInvalidField('title');
-      titleRef.current?.focus();
-      return;
-    }
+    const id = routineId(title, routines.map((r) => r.id));
     const when: RoutineWhen =
       kind === 'weekly'
         ? { kind: 'weekly', days: [1], at }
@@ -134,17 +124,12 @@ export default function RoutinesPanel({ state }: Props) {
   };
 
   return (
-    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Routines</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Recurring work the office runs on its own clock · stored in routines.json.</p>
-        </div>
+    <div className="flex flex-col gap-4">
+      <div className="flex justify-end">
         <Button
           variant={showForm ? 'outline' : 'default'}
-          size="sm"
           onClick={() => {
-            setShowForm((v) => !v);
+            setShowForm(!showForm);
             setFormError(null);
             setInvalidField(null);
           }}
@@ -171,7 +156,7 @@ export default function RoutinesPanel({ state }: Props) {
             void add();
           }}
           noValidate
-          className="flex flex-col gap-3 rounded-xl border border-border/80 bg-white/[0.02] p-3.5"
+          className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5"
         >
           {formError && (
             <Alert variant="destructive" id="routine-form-error">
@@ -179,7 +164,7 @@ export default function RoutinesPanel({ state }: Props) {
             </Alert>
           )}
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Title</span>
+            <span className="field-label">Title</span>
             <Input
               ref={titleRef}
               placeholder="Weekly dependency audit"
@@ -197,7 +182,7 @@ export default function RoutinesPanel({ state }: Props) {
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Instructions</span>
+            <span className="field-label">Instructions</span>
             <Textarea
               ref={textRef}
               placeholder="Check outdated dependencies and prepare a focused patch branch."
@@ -216,7 +201,7 @@ export default function RoutinesPanel({ state }: Props) {
           </label>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Pod</span>
+              <span className="field-label">Pod</span>
               <select
                 className="select-field"
                 value={dept}
@@ -233,7 +218,7 @@ export default function RoutinesPanel({ state }: Props) {
               </select>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Seat</span>
+              <span className="field-label">Seat</span>
               <select className="select-field" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
                 <option value="">Lead (auto)</option>
                 {agents
@@ -246,7 +231,7 @@ export default function RoutinesPanel({ state }: Props) {
               </select>
             </label>
             <label className="flex flex-col gap-1">
-              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Schedule</span>
+              <span className="field-label">Schedule</span>
               <select className="select-field" value={kind} onChange={(e) => setKind(e.target.value as RoutineWhen['kind'])}>
                 <option value="daily">Daily</option>
                 <option value="weekdays">Weekdays</option>
@@ -257,7 +242,7 @@ export default function RoutinesPanel({ state }: Props) {
             </label>
             {(kind === 'daily' || kind === 'weekdays' || kind === 'weekly') && (
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Time</span>
+                <span className="field-label">Time</span>
                 <Input type="time" value={at} onChange={(e) => setAt(e.target.value)} className="font-mono text-base md:text-xs" />
               </label>
             )}
@@ -272,17 +257,17 @@ export default function RoutinesPanel({ state }: Props) {
       )}
 
       {routines.length === 0 && (
-        <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No routines yet.</div>
+        <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No routines yet. Add one to have a seat repeat work on a schedule.</div>
       )}
 
       <div className="flex flex-col gap-2.5">
         {routines.map((r) => {
           const st = routineState[r.id];
-          const running = Object.values(agentStatus).some((a) => a.status === 'working' && a.activity?.includes(r.title));
+          const running = tasks.some((t) => t.routineId === r.id && (t.status === 'running' || t.status === 'queued'));
           return (
             <article
               key={r.id}
-              className={`flex flex-col gap-3 rounded-xl border border-border/80 bg-white/[0.02] p-3.5 md:flex-row md:items-start md:justify-between ${r.paused ? 'opacity-70' : ''}`}
+              className={`flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5 md:flex-row md:items-start md:justify-between`}
             >
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
@@ -311,7 +296,7 @@ export default function RoutinesPanel({ state }: Props) {
                 <p className="mt-2 text-[0.8rem] leading-relaxed text-foreground/80">{r.text}</p>
               </div>
               <div className="flex flex-none flex-wrap items-center gap-1.5">
-                <Button size="sm" variant="outline" disabled={busy !== null || r.paused} onClick={() => void act(r.id, 'run')} className="gap-1.5">
+                <Button size="sm" variant="outline" disabled={busy !== null || r.paused || running} onClick={() => void act(r.id, 'run')} className="gap-1.5">
                   <Icon name="play" size={12} />
                   Run now
                 </Button>
