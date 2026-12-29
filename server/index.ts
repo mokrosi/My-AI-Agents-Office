@@ -573,6 +573,13 @@ export function startServer(root: string = ROOT): http.Server {
     office.close();
   });
 
+  server.on('error', (error: NodeJS.ErrnoException) => {
+    if (error.code !== 'EADDRINUSE') throw error;
+    console.error(`Port ${config.port} is already in use, probably by an office that is still running.`);
+    console.error(`Stop it (find it with: ss -ltnp | grep ${config.port}) and run npm start again.`);
+    process.exit(1);
+  });
+
   server.listen(config.port, '127.0.0.1', () => {
     // Only after the port is ours: a second copy must not touch the first one's queue.
     office.tasks.resume();
