@@ -62,7 +62,7 @@ fitted camera.
 - **THEN** the inspector opens beside the scene for that agent (the pod tag selects the pod lead)
   showing role, pod, provider, model, status, current or last task, standing brief and tools
 - **AND** the floor guide remains beside the scene when nothing is selected
-- **AND** clicking empty floor space clears the selection
+- **AND** clicking empty floor space or pressing Escape while focused in the scene clears the selection
 
 #### Scenario: Readable overlay labels
 
@@ -70,7 +70,7 @@ fitted camera.
 - **THEN** pod tags are always visible crisp text overlays rather than scaled texture sprites, and
   seat name tags appear above the matching character on hover, keyboard focus, or selection
 - **AND** every seat name tag is a keyboard-focusable button with an accessible name including the
-  agent name, role, pod and status
+  agent name, role, pod and status, and meets at least a 24px target height
 - **AND** name tags and pod tags never overlap each other, shifting upward when shown close to
   another tag
 
@@ -92,6 +92,9 @@ progress, logs and approval requests.
 - **THEN** a task is created with the selected pod, optional seat, optional project, optional
   provider/model override, team flag and optional scheduled time
 - **AND** the composer clears and reports validation errors returned by the server
+- **AND** selecting or deselecting a seat in the office scene updates the target pod/seat without
+  clearing typed task text, schedule or provider/model overrides
+- **AND** submitting an empty task validates inline on submit and moves focus to the task input
 - **AND** on narrow viewports form controls render at a font size of at least 16px so focusing them
   does not zoom the page
 
@@ -108,7 +111,7 @@ progress, logs and approval requests.
 
 #### Scenario: Task detail
 
-- **WHEN** the user selects a task
+- **WHEN** the user selects a task or filters by All, Active or Approvals
 - **THEN** the detail panel displays its status, owning agent, provider/model, resolved project
   name, human-readable source, prompt, output, approval reason, error and run log
 - **AND** when a task filter is active, the detail panel never shows a task hidden by that filter
@@ -126,8 +129,9 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
 - **THEN** the panel lists the relevant seats, playbooks or notes and allows selecting an item to
   read its details
 - **AND** team cards identify each seat's provider and model
-- **AND** changing the selected skill or note clears the previous body, shows a loading state
-  while the new detail is fetched, and shows an error with a retry action if the request fails
+- **AND** changing the selected skill or note clears the previous body, shows a loading state in a
+  polite status region while the new detail is fetched, and shows an error with a retry action if
+  the request fails
 - **AND** if the selected item disappears from an updated list, the panel falls back to an
   available item
 
@@ -143,10 +147,16 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
 
 #### Scenario: Projects panel
 
-- **WHEN** the user adds or removes a git project from the Projects tab
-- **THEN** the server validates the folder, persists the change to the local configuration and
-  broadcasts the updated project list
-- **AND** removing a project asks for confirmation naming the project before calling the server
+- **WHEN** the user adds or removes a git project from the Projects tab or creates a routine from
+  the Routines tab
+- **THEN** the server validates the folder or routine, persists the change to the local
+  configuration and broadcasts the updated list
+- **AND** submitting empty required fields validates on submit with inline field errors and focus
+  on the first invalid control
+- **AND** removing a project or deleting a routine asks for confirmation naming the item before
+  calling the server
+- **AND** the Projects panel accurately describes multi-provider local CLI execution and owner
+  approval gating
 
 #### Scenario: Destructive routine and task actions
 
@@ -174,7 +184,8 @@ consistent dark styling, accessible controls and visible system status.
   Projects with the current view highlighted and marked as the current page
 - **AND** the Tasks item shows the pending approval count when approvals are waiting and the Live
   item shows the active session count when sessions are active
-- **AND** the sidebar collapses to an icon rail on desktop and becomes a sheet on narrow viewports
+- **AND** the sidebar collapses to an icon rail with a keyboard/pointer expand control on desktop
+  and closes automatically after selecting a view in the mobile sheet
 - **AND** selecting a view updates the document title and moves focus to the main content region
 
 #### Scenario: System status and errors

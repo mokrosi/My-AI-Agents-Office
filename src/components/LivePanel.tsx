@@ -19,7 +19,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
           <h2 className="text-base font-semibold tracking-tight text-foreground">Live sessions</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Claude Code terminals and office runs from every linked provider tracked in real time.</p>
         </div>
-        <Badge variant={sessions.length > 0 ? 'info-light' : 'outline'} radius="full" size="lg">
+        <Badge variant={sessions.length > 0 ? 'info-light' : 'outline'} radius="full" size="lg" className="tabular">
           {sessions.length} session{sessions.length === 1 ? '' : 's'}
         </Badge>
       </div>
@@ -47,7 +47,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
                   <span aria-hidden>·</span>
                   <ProviderBadge provider={s.provider ?? 'claude'} model={s.model} />
                   <span aria-hidden>·</span>
-                  <span>{timeAgo(s.updatedAt, now)}</span>
+                  <span className="tabular">{timeAgo(s.updatedAt, now)}</span>
                 </div>
               </div>
               <Badge variant={statusBadgeVariant(s.status)} radius="full" size="sm" className="shrink-0">

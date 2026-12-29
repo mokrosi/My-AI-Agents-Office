@@ -4,6 +4,7 @@ import { api } from '../api.ts';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import { Skeleton } from './ui/skeleton.tsx';
 
 interface Props {
   brain: BrainSummary;
@@ -61,7 +62,7 @@ export default function BrainPanel({ brain }: Props) {
           <h2 className="text-base font-semibold tracking-tight text-foreground">Engineering brain</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Shared notes read by every agent before it acts.</p>
         </div>
-        <Badge variant="outline" radius="full" size="lg">
+        <Badge variant="outline" radius="full" size="lg" className="tabular">
           {brain.notes.length} notes · {brain.links.length} links
         </Badge>
       </div>
@@ -91,7 +92,10 @@ export default function BrainPanel({ brain }: Props) {
           ))}
           {brain.notes.length === 0 && <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No notes found in brain/.</div>}
         </div>
-        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4">
+        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4" aria-busy={loading}>
+          <div role="status" aria-live="polite" className="sr-only">
+            {loading ? 'Loading note…' : ''}
+          </div>
           {error && (
             <Alert variant="destructive" className="mb-3">
               <AlertTitle>Could not load note</AlertTitle>
@@ -105,8 +109,11 @@ export default function BrainPanel({ brain }: Props) {
           )}
           {note && <div className="mb-2 font-mono text-xs text-muted-foreground">{note.path}</div>}
           {loading && (
-            <div className="text-sm text-muted-foreground" role="status">
-              Loading note…
+            <div className="flex flex-col gap-2.5" aria-hidden="true">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-3.5 w-full max-w-[46ch]" />
+              <Skeleton className="h-3.5 w-full max-w-[54ch]" />
+              <Skeleton className="h-3.5 w-full max-w-[36ch]" />
             </div>
           )}
           {!loading && !error && note && <pre className="markdown">{text}</pre>}

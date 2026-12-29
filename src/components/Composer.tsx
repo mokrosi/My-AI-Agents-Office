@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent, DepartmentId, OfficeConfig, ProviderId } from '../../shared/types.ts';
 import { PROVIDER_LIST, PROVIDERS, defaultModelFor, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { post } from '../api.ts';
@@ -21,7 +21,7 @@ interface Props {
 
 function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return (
-    <label className={`flex flex-col gap-1 ${className}`}>
+    <label className={`flex min-w-0 flex-col gap-1 ${className}`}>
       <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</span>
       {children}
     </label>
@@ -39,6 +39,8 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
   const [when, setWhen] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (initialDept) setDept(initialDept);
@@ -60,9 +62,15 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
     : `Seat default: ${modelLabel(effective.model)}`;
 
   const submit = async (): Promise<void> => {
-    if (!text.trim() || busy) return;
+    if (busy) return;
+    if (!text.trim()) {
+      setTextError('Describe the task before assigning.');
+      textareaRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
+    setTextError(null);
     try {
       const body: Record<string, unknown> = {
         text: text.trim(),
@@ -91,9 +99,17 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
   };
 
   return (
-    <section className="surface flex flex-col gap-3 p-3.5 sm:p-4" aria-label="Assign a task">
-      <div className="flex flex-wrap items-end gap-2.5">
-        <Field label="Pod" className="w-[8.75rem]">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      noValidate
+      className="surface flex flex-col gap-3 p-3.5 sm:p-4"
+      aria-label="Assign a task"
+    >
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+        <Field label="Pod">
           <select
             className="select-field"
             value={dept}
@@ -110,7 +126,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             ))}
           </select>
         </Field>
-        <Field label="Seat" className="w-[11.5rem]">
+        <Field label="Seat">
           <select className="select-field" value={selectedAgent?.id ?? ''} onChange={(e) => setAgentId(e.target.value || null)} aria-label="Seat" disabled={team}>
             <option value="">Lead (auto)</option>
             {members
@@ -122,7 +138,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
               ))}
           </select>
         </Field>
-        <Field label="Provider" className="w-[10rem]">
+        <Field label="Provider">
           <select
             className="select-field"
             value={providerOverride}
@@ -141,7 +157,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             ))}
           </select>
         </Field>
-        <Field label="Model" className="w-[12rem]">
+        <Field label="Model">
           <Input
             list="composer-models"
             value={modelOverride}
@@ -149,7 +165,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             placeholder={modelPlaceholder}
             aria-label="Model override"
             title="Leave empty to use the selected provider's default model"
-            className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
+            className="font-mono text-base md:text-xs"
           />
           <datalist id="composer-models">
             {modelSuggestions.map((m) => (
@@ -157,7 +173,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             ))}
           </datalist>
         </Field>
-        <Field label="Project" className="w-[12rem]">
+        <Field label="Project">
           <select className="select-field" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
             {config.projects.length === 0 && <option value="">No project configured</option>}
             {config.projects.map((p) => (
@@ -167,29 +183,65 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             ))}
           </select>
         </Field>
-        <Field label="Schedule" className="w-[12.2rem]">
+        <Field label="Schedule">
           <Input
             type="datetime-local"
             value={when}
             onChange={(e) => setWhen(e.target.value)}
             aria-label="Schedule for later"
             title="Leave empty to run now"
-            className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
+            className="font-mono text-base md:text-xs"
           />
         </Field>
-        <label
-          className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-input bg-input/20 px-2.5 text-xs text-foreground/85 transition-colors hover:bg-input/40 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
-          title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}
-        >
-          <input
-            type="checkbox"
-            className="size-3.5 accent-[#e08a63]"
-            checked={team}
-            onChange={(e) => setTeam(e.target.checked)}
-            disabled={!config.teams.enabled}
+      </div>
+
+      <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <Textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              if (textError && e.target.value.trim()) setTextError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                void submit();
+              }
+            }}
+            placeholder="Describe the task for the team… (Ctrl+Enter to assign)"
+            rows={compact ? 2 : 3}
+            aria-label="Task description"
+            aria-invalid={Boolean(textError)}
+            aria-describedby={textError ? 'composer-text-error' : undefined}
+            className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain text-base leading-relaxed md:text-[0.85rem]"
           />
-          Team run
-        </label>
+          {textError && (
+            <p id="composer-text-error" role="alert" className="text-xs text-destructive-foreground">
+              {textError}
+            </p>
+          )}
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center md:flex-col md:items-stretch">
+          <label
+            className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-input bg-[rgb(12_15_23_/_0.8)] px-3 text-xs text-foreground/85 transition-colors hover:bg-white/[0.06] has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 md:h-8"
+            title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}
+          >
+            <input
+              type="checkbox"
+              className="size-3.5 accent-[#e08a63]"
+              checked={team}
+              onChange={(e) => setTeam(e.target.checked)}
+              disabled={!config.teams.enabled}
+            />
+            Team run
+          </label>
+          <Button type="submit" disabled={busy} className="h-9 gap-2 px-4 text-[0.82rem] md:min-w-[8.5rem]">
+            <Icon name="send" size={14} />
+            {busy ? 'Assigning…' : 'Assign task'}
+          </Button>
+        </div>
       </div>
 
       <p className="text-xs text-muted-foreground">
@@ -206,35 +258,11 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
         {!providerOverride && !modelOverride.trim() ? ' (seat default)' : ''}
       </p>
 
-      <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
-        <Textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              void submit();
-            }
-          }}
-          placeholder="Describe the task for the team… (Ctrl+Enter to assign)"
-          rows={compact ? 2 : 3}
-          aria-label="Task description"
-          className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain bg-black/20 text-base leading-relaxed sm:text-[0.85rem]"
-        />
-        <Button
-          onClick={() => void submit()}
-          disabled={busy || !text.trim()}
-          className="h-10 w-full gap-2 px-4 text-[0.82rem] md:w-auto md:min-w-[8.5rem]"
-        >
-          <Icon name="send" size={14} />
-          {busy ? 'Assigning…' : 'Assign task'}
-        </Button>
-      </div>
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-    </section>
+    </form>
   );
 }

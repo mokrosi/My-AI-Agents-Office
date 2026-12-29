@@ -1,0 +1,186 @@
+## MODIFIED Requirements
+
+### Requirement: Isometric office scene
+
+The office tab SHALL render the team inside one cohesive isometric three-dimensional office room
+divided into the five engineering pods by colour-coded floor rugs, showing each seat's agent,
+provider character, lead marker and current status with crisp readable labels and an automatically
+fitted camera.
+
+#### Scenario: Pods and seats
+
+- **WHEN** the office tab is shown
+- **THEN** the scene shows a single open-plan room with one warm wood floor, cut-away back and
+  left walls with sunset windows and props (door, whiteboard, clock, poster, coffee bar, server
+  rack, plants, meeting nook and lounge), and five pod rugs each carrying a pod tag
+- **AND** each of the 22 seats shows a desk, monitor and provider-specific character on its pod
+  rug, with a gold crown for pod leads
+- **AND** Claude, Codex, OpenCode, Cursor and Agy characters have distinct silhouettes and provider
+  colours, with seat pod accents, rather than every seat drawing the same Clawd model
+- **AND** all five pods and 22 seats are framed inside the visible scene at desktop and narrow
+  widths, never covered by the inspector or composer
+
+#### Scenario: Status visualization
+
+- **WHEN** an agent becomes working, thinking, waiting, idle or error
+- **THEN** that seat's floor ring and monitor glow reflect the status color and pulse while the
+  agent is active or waiting
+- **AND** the seat's provider character reacts with a distinct status pose (for example typing
+  while working, looking up while thinking, hopping while waiting, shaking on error)
+
+#### Scenario: Selecting a seat
+
+- **WHEN** the user clicks a character, desk, seat name tag or pod tag in the scene
+- **THEN** the inspector opens beside the scene for that agent (the pod tag selects the pod lead)
+  showing role, pod, provider, model, status, current or last task, standing brief and tools
+- **AND** the floor guide remains beside the scene when nothing is selected
+- **AND** clicking empty floor space or pressing Escape while focused in the scene clears the selection
+
+#### Scenario: Readable overlay labels
+
+- **WHEN** the scene is rendered
+- **THEN** pod tags are always visible crisp text overlays rather than scaled texture sprites, and
+  seat name tags appear above the matching character on hover, keyboard focus, or selection
+- **AND** every seat name tag is a keyboard-focusable button with an accessible name including the
+  agent name, role, pod and status, and meets at least a 24px target height
+- **AND** name tags and pod tags never overlap each other, shifting upward when shown close to
+  another tag
+
+#### Scenario: Camera controls
+
+- **WHEN** the user drags or scrolls on the scene
+- **THEN** the camera rotates or zooms around the office within safe limits
+- **AND** zoom-in, zoom-out and reset-view controls adjust the camera or restore the default
+  isometric angle and auto-fit framing
+
+### Requirement: Task composer and board
+
+The UI SHALL let the owner assign tasks with optional provider/model overrides and review task
+progress, logs and approval requests.
+
+#### Scenario: Assigning a task
+
+- **WHEN** the user submits a non-empty task from the composer
+- **THEN** a task is created with the selected pod, optional seat, optional project, optional
+  provider/model override, team flag and optional scheduled time
+- **AND** the composer clears and reports validation errors returned by the server
+- **AND** selecting or deselecting a seat in the office scene updates the target pod/seat without
+  clearing typed task text, schedule or provider/model overrides
+- **AND** submitting an empty task validates inline on submit and moves focus to the task input
+- **AND** on narrow viewports form controls render at a font size of at least 16px so focusing them
+  does not zoom the page
+
+#### Scenario: Reviewing approvals
+
+- **WHEN** one or more tasks are waiting for approval
+- **THEN** the top bar and Tasks tab show the pending approval count and the task view offers
+  approve and reject actions
+- **AND** the approve action label reflects whether a branch exists and whether push or
+  pull-request creation is enabled, without claiming a push that will not happen
+- **AND** after approval or rejection the task detail updates with the actual result (pushed
+  branch, nothing pushed, pull request link or failure)
+- **AND** rejecting or cancelling a task asks for confirmation before changing it
+
+#### Scenario: Task detail
+
+- **WHEN** the user selects a task or filters by All, Active or Approvals
+- **THEN** the detail panel displays its status, owning agent, provider/model, resolved project
+  name, human-readable source, prompt, output, approval reason, error and run log
+- **AND** when a task filter is active, the detail panel never shows a task hidden by that filter
+- **AND** action errors render next to the task actions and run-log content is bounded in a
+  scrollable region
+
+### Requirement: Office panels
+
+The UI SHALL provide dedicated views for the team, providers, live sessions, routines, skills,
+brain notes and projects, and every view SHALL be reachable from the sidebar navigation.
+
+#### Scenario: Team and knowledge panels
+
+- **WHEN** the user opens the Team, Skills or Brain tab
+- **THEN** the panel lists the relevant seats, playbooks or notes and allows selecting an item to
+  read its details
+- **AND** team cards identify each seat's provider and model
+- **AND** changing the selected skill or note clears the previous body, shows a loading state in a
+  polite status region while the new detail is fetched, and shows an error with a retry action if
+  the request fails
+- **AND** if the selected item disappears from an updated list, the panel falls back to an
+  available item
+
+#### Scenario: Providers panel and seat links
+
+- **WHEN** the user opens the Providers tab
+- **THEN** all five CLI providers are listed with command, availability, detected version,
+  provider character/colour, default model, model suggestions and login hint
+- **AND** the user can set a linked provider as the office default and the update persists and
+  broadcasts
+- **AND** the inspector lets the user override a seat's provider and optional model, persisted to
+  the local seat override file
+
+#### Scenario: Projects panel
+
+- **WHEN** the user adds or removes a git project from the Projects tab or creates a routine from
+  the Routines tab
+- **THEN** the server validates the folder or routine, persists the change to the local
+  configuration and broadcasts the updated list
+- **AND** submitting empty required fields validates on submit with inline field errors and focus
+  on the first invalid control
+- **AND** removing a project or deleting a routine asks for confirmation naming the item before
+  calling the server
+- **AND** the Projects panel accurately describes multi-provider local CLI execution and owner
+  approval gating
+
+#### Scenario: Destructive routine and task actions
+
+- **WHEN** the user deletes a routine, rejects a task or cancels a queued or scheduled task
+- **THEN** the UI asks for confirmation naming the action and target before sending the request
+- **AND** cancelling the confirmation leaves the item unchanged
+
+#### Scenario: Live sessions panel
+
+- **WHEN** the user opens the Live tab
+- **THEN** active and recently ended sessions from all providers are listed with source, provider,
+  model, project, status, last prompt, current tool and recent tool history
+- **AND** a hint about installing Claude Code terminal hooks is shown when hooks are not installed,
+  while office-launched sessions from every provider remain visible
+
+### Requirement: Application shell and navigation
+
+The UI SHALL present the office inside a responsive sidebar application shell with a header,
+consistent dark styling, accessible controls and visible system status.
+
+#### Scenario: Navigating between views
+
+- **WHEN** the user opens the office
+- **THEN** a sidebar lists Office, Tasks, Team, Providers, Live, Routines, Skills, Brain and
+  Projects with the current view highlighted and marked as the current page
+- **AND** the Tasks item shows the pending approval count when approvals are waiting and the Live
+  item shows the active session count when sessions are active
+- **AND** the sidebar collapses to an icon rail with a keyboard/pointer expand control on desktop
+  and closes automatically after selecting a view in the mobile sheet
+- **AND** selecting a view updates the document title and moves focus to the main content region
+
+#### Scenario: System status and errors
+
+- **WHEN** the office state is loaded
+- **THEN** the shell shows the office name, default provider and active model, hooks installed
+  state and connection state (live or reconnecting)
+- **AND** roster validation problems and request errors are shown as readable alerts
+- **AND** a loading state is shown while the initial state is being fetched
+
+#### Scenario: Page metadata
+
+- **WHEN** the page is served
+- **THEN** the document includes a title, description, dark colour-scheme declaration, favicon
+  reference, web manifest and a local-only indexing directive
+
+#### Scenario: Keyboard and motion accessibility
+
+- **WHEN** a keyboard user tabs through the shell
+- **THEN** every interactive control shows a visible focus ring with sufficient contrast against
+  its background and a skip link can move focus to the main content
+- **AND** when the user prefers reduced motion, decorative 3D animation (pulsing rings, spinning
+  selection, character bobbing/shaking and room twinkle) and shell entrance animation stop while
+  status colours, selection rings and text remain visible
+- **AND** the 3D render loop pauses while the document is hidden and resumes when it becomes
+  visible again
