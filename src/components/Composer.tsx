@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import type { Agent, DepartmentId, OfficeConfig } from '../../shared/types.ts';
+import type { Agent, DepartmentId, OfficeConfig, ProviderId } from '../../shared/types.ts';
+import { PROVIDER_LIST, PROVIDERS, defaultModelFor, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
@@ -32,6 +33,8 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
   const [dept, setDept] = useState<DepartmentId>(initialDept ?? 'engineering');
   const [agentId, setAgentId] = useState<string | null>(initialAgent ?? null);
   const [projectId, setProjectId] = useState<string>(config.projects[0]?.id ?? '');
+  const [providerOverride, setProviderOverride] = useState<'' | ProviderId>('');
+  const [modelOverride, setModelOverride] = useState('');
   const [team, setTeam] = useState(false);
   const [when, setWhen] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,6 +51,13 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
 
   const members = agents.filter((a) => a.department === dept);
   const selectedAgent = agentId ? agents.find((a) => a.id === agentId && a.department === dept) : null;
+  const targetAgent = selectedAgent ?? members.find((a) => a.lead) ?? members[0];
+  const effective = resolveSeatProvider(targetAgent, config);
+  const effectiveProvider = PROVIDERS[effective.provider];
+  const modelSuggestions = providerOverride ? PROVIDERS[providerOverride].models : PROVIDERS[effective.provider].models;
+  const modelPlaceholder = providerOverride
+    ? `Default: ${modelLabel(defaultModelFor(providerOverride))}`
+    : `Seat default: ${modelLabel(effective.model)}`;
 
   const submit = async (): Promise<void> => {
     if (!text.trim() || busy) return;
@@ -60,6 +70,8 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
         team,
         ...(selectedAgent && !team ? { agent: selectedAgent.id } : {}),
         ...(projectId ? { projectId } : {}),
+        ...(providerOverride ? { provider: providerOverride } : {}),
+        ...(modelOverride.trim() ? { model: modelOverride.trim() } : {}),
       };
       if (when) {
         const at = new Date(when).getTime();
@@ -68,6 +80,8 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
       const res = await post<{ task: { id: string } }>('/api/tasks', body);
       setText('');
       setWhen('');
+      setProviderOverride('');
+      setModelOverride('');
       onCreated?.(res.task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -108,6 +122,41 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
               ))}
           </select>
         </Field>
+        <Field label="Provider" className="w-[10rem]">
+          <select
+            className="select-field"
+            value={providerOverride}
+            onChange={(e) => {
+              setProviderOverride(e.target.value as '' | ProviderId);
+              setModelOverride('');
+            }}
+            aria-label="Provider override"
+            title="Override the seat/office provider for this task"
+          >
+            <option value="">Seat default ({effectiveProvider.shortLabel})</option>
+            {PROVIDER_LIST.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Model" className="w-[12rem]">
+          <Input
+            list="composer-models"
+            value={modelOverride}
+            onChange={(e) => setModelOverride(e.target.value)}
+            placeholder={modelPlaceholder}
+            aria-label="Model override"
+            title="Leave empty to use the selected provider's default model"
+            className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
+          />
+          <datalist id="composer-models">
+            {modelSuggestions.map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </Field>
         <Field label="Project" className="w-[12rem]">
           <select className="select-field" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
             {config.projects.length === 0 && <option value="">No project configured</option>}
@@ -142,6 +191,20 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
           Team run
         </label>
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Runs on{' '}
+        <span className="font-medium text-foreground/85">
+          {providerOverride ? PROVIDERS[providerOverride].label : effectiveProvider.label}
+        </span>
+        {' · '}
+        <span className="font-mono text-foreground/85">
+          {modelOverride.trim()
+            ? modelOverride.trim()
+            : modelLabel(providerOverride ? defaultModelFor(providerOverride) : effective.model)}
+        </span>
+        {!providerOverride && !modelOverride.trim() ? ' (seat default)' : ''}
+      </p>
 
       <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
         <Textarea

@@ -10,7 +10,7 @@ describe('mapHookEvent', () => {
 
   it('maps the lifecycle events', () => {
     const base = { session_id: 's1', cwd: '/work/my-app' };
-    expect(mapHookEvent({ ...base, hook_event_name: 'SessionStart', model: 'opus' })).toMatchObject({ status: 'idle', project: 'my-app', model: 'opus', started: true });
+    expect(mapHookEvent({ ...base, hook_event_name: 'SessionStart', model: 'opus' })).toMatchObject({ status: 'idle', project: 'my-app', model: 'opus', provider: 'claude', started: true });
     expect(mapHookEvent({ ...base, hook_event_name: 'UserPromptSubmit', prompt: 'fix the test' })).toMatchObject({ status: 'working', lastPrompt: 'fix the test' });
     expect(mapHookEvent({ ...base, hook_event_name: 'PreToolUse', tool_name: 'Edit' })).toMatchObject({ status: 'working', currentTool: 'Edit' });
     expect(mapHookEvent({ ...base, hook_event_name: 'PostToolUse', tool_name: 'Edit' })).toMatchObject({ status: 'working', toolUse: { name: 'Edit', ok: true } });
@@ -57,6 +57,13 @@ describe('LiveTracker', () => {
     live.finishOfficeSession('o1');
     s = live.list().find((x) => x.sessionId === 'o1')!;
     expect(s.status).toBe('ended');
+  });
+
+  it('records the provider and model of office-launched runs', () => {
+    const live = new LiveTracker(() => 100);
+    live.trackOfficeSession('o2', 'app', '/repo/app', 'gpt-5.3-codex', 'codex');
+    const s = live.list().find((x) => x.sessionId === 'o2')!;
+    expect(s).toMatchObject({ source: 'office', provider: 'codex', model: 'gpt-5.3-codex', status: 'working' });
   });
 
   it('ignores events for a session that already ended', () => {

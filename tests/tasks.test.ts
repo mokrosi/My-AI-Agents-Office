@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { TaskStore, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
+import { TaskStore, resolveProviderModel, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
+import { LiveTracker } from '../server/live.ts';
 import { normalizeConfig, type ResolvedConfig } from '../server/config.ts';
 import { loadRoster } from '../server/roster.ts';
 import { loadSkills } from '../server/skills.ts';
@@ -56,11 +57,12 @@ function makeRunner(repo: string): FakeRunner {
   return runner;
 }
 
-function makeStore(repo: string, runner: FakeRunner, over: Partial<CreateTaskInput> = {}) {
+function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig> } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
   tmpDirs.push(dir);
   const config: ResolvedConfig = {
     ...normalizeConfig({ name: 'Test Office', projects: [{ id: 'app', name: 'App', path: repo }] }),
+    ...(opts.config ?? {}),
     root: dir,
     brainPath: path.join(ROOT, 'brain'),
   };
@@ -72,10 +74,10 @@ function makeStore(repo: string, runner: FakeRunner, over: Partial<CreateTaskInp
     brainPath: config.brainPath,
     tasksFile: path.join(dir, 'data', 'tasks.json'),
     runner,
+    ...(opts.live ? { live: opts.live } : {}),
     onChange: () => {},
     onAgentStatus: (s) => statuses.push(s),
   });
-  void over;
   return { store, config, dir, statuses };
 }
 
@@ -105,6 +107,23 @@ describe('splitPlanPieces', () => {
   });
 });
 
+describe('resolveProviderModel', () => {
+  const base = { id: 'a', department: 'engineering' as const, lead: false, name: 'A', role: 'Dev', does: 'Codes', tools: [] };
+  const claudeConfig = { provider: 'claude' as const, model: 'sonnet' };
+  it('applies task override, then seat override, then office default, then provider default', () => {
+    expect(resolveProviderModel({ ...base, provider: 'claude' }, claudeConfig)).toEqual({ provider: 'claude', model: 'sonnet' });
+    expect(resolveProviderModel({ ...base, provider: 'codex' }, claudeConfig)).toEqual({ provider: 'codex', model: 'gpt-5.3-codex' });
+    expect(resolveProviderModel({ ...base, provider: 'codex', model: 'gpt-5.2' }, claudeConfig)).toEqual({ provider: 'codex', model: 'gpt-5.2' });
+    expect(resolveProviderModel({ ...base, provider: 'codex' }, claudeConfig, { provider: 'cursor' })).toEqual({ provider: 'cursor', model: 'auto' });
+    expect(resolveProviderModel({ ...base, provider: 'codex' }, claudeConfig, { provider: 'opencode', model: 'groq/openai/gpt-oss-120b' })).toEqual({
+      provider: 'opencode',
+      model: 'groq/openai/gpt-oss-120b',
+    });
+    expect(resolveProviderModel(base, { provider: 'codex', model: 'gpt-5.3-codex' })).toEqual({ provider: 'codex', model: 'gpt-5.3-codex' });
+    expect(resolveProviderModel({ ...base, provider: 'claude' }, { provider: 'codex', model: 'gpt-5.3-codex' })).toEqual({ provider: 'claude', model: 'sonnet' });
+  });
+});
+
 describe('TaskStore', () => {
   it('rejects invalid task input', () => {
     const repo = makeRepo();
@@ -113,6 +132,33 @@ describe('TaskStore', () => {
     expect(() => store.create({ text: 'x', dept: 'sales' as never })).toThrow(/Unknown department/);
     expect(() => store.create({ text: 'x', dept: 'review', agent: 'backend' })).toThrow(/not in the review pod/);
     expect(() => store.create({ text: 'x', dept: 'engineering', projectId: 'nope' })).toThrow(/Unknown project/);
+    expect(() => store.create({ text: 'x', dept: 'engineering', provider: 'nope' as never })).toThrow(/Unknown provider/);
+    expect(() => store.create({ text: 'x', dept: 'engineering', agent: 'backend', model: 'sonnet' })).toThrow(/Invalid model/);
+    expect(() => store.create({ text: 'x', dept: 'engineering', agent: 'techlead', provider: 'cursor', model: 'sonnet' })).toThrow(/Invalid model/);
+  });
+
+  it('runs with the seat provider and records provider-aware live sessions', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const live = new LiveTracker(() => 1000);
+    const { store } = makeStore(repo, runner, { live });
+    const seatTask = store.create({ text: 'Build the API', dept: 'engineering', agent: 'backend' });
+    expect(seatTask.provider).toBe('codex');
+    expect(seatTask.model).toBe('gpt-5.3-codex');
+    await settle(store);
+    expect(runner.calls[0]).toMatchObject({ provider: 'codex', model: 'gpt-5.3-codex' });
+    const session = live.list().find((s) => s.sessionId === 'sess-1')!;
+    expect(session).toMatchObject({ provider: 'codex', model: 'gpt-5.3-codex', source: 'office', status: 'ended' });
+
+    const overrideTask = store.create({ text: 'Quick UI check', dept: 'engineering', agent: 'techlead', provider: 'cursor', model: 'auto' });
+    expect(overrideTask.provider).toBe('cursor');
+    expect(overrideTask.model).toBe('auto');
+    await settle(store);
+    expect(runner.calls[1]).toMatchObject({ provider: 'cursor', model: 'auto' });
+
+    const defaultedTask = store.create({ text: 'Defaulted provider', dept: 'engineering', agent: 'techlead', provider: 'opencode' });
+    expect(defaultedTask.provider).toBe('opencode');
+    expect(defaultedTask.model).toBe('');
   });
 
   it('runs a task, detects the feature branch and waits for approval, then pushes and opens a PR', async () => {

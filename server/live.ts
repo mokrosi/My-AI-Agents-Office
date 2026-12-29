@@ -1,4 +1,4 @@
-import type { HookEventPayload, LiveSession, LiveSessionStatus, LiveToolUse } from '../shared/types.ts';
+import type { HookEventPayload, LiveSession, LiveSessionStatus, LiveToolUse, ProviderId } from '../shared/types.ts';
 import path from 'node:path';
 
 const MAX_TOOLS = 40;
@@ -15,6 +15,7 @@ export interface SessionPatch {
   toolUse?: { name: string; ok: boolean };
   started?: boolean;
   source: 'terminal';
+  provider?: ProviderId;
 }
 
 function basename(p: string): string {
@@ -37,6 +38,7 @@ export function mapHookEvent(payload: HookEventPayload): SessionPatch | null {
     cwd,
     status: 'idle',
     source: 'terminal',
+    provider: 'claude',
   };
   const model = cleanString(payload.model, 80);
   if (model) base.model = model;
@@ -110,6 +112,7 @@ export class LiveTracker {
     if (patch.cwd) session.cwd = patch.cwd;
     session.status = patch.status;
     if (patch.model) session.model = patch.model;
+    if (patch.provider && !existing) session.provider = patch.provider;
     if (patch.lastPrompt !== undefined) {
       session.lastPrompt = patch.lastPrompt;
       session.currentTool = undefined;
@@ -128,7 +131,7 @@ export class LiveTracker {
   }
 
   /** Registers office-launched runs so they show up alongside terminal sessions. */
-  trackOfficeSession(sessionId: string, project: string, cwd: string, model?: string): void {
+  trackOfficeSession(sessionId: string, project: string, cwd: string, model?: string, provider?: ProviderId): void {
     const t = this.now();
     this.sessions.set(sessionId, {
       sessionId,
@@ -136,6 +139,7 @@ export class LiveTracker {
       cwd,
       status: 'working',
       ...(model ? { model } : {}),
+      ...(provider ? { provider } : {}),
       startedAt: t,
       updatedAt: t,
       toolsUsed: [],

@@ -1,13 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ModelId, OfficeConfig, Project, ResolvedConfig } from '../shared/types.ts';
+import type { OfficeConfig, Project, ProviderId, ResolvedConfig } from '../shared/types.ts';
+import { isProviderId, isValidModelForProvider, normalizeModelForProvider } from '../shared/providers.ts';
 
 export type { ResolvedConfig } from '../shared/types.ts';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-const MODELS: ModelId[] = ['sonnet', 'opus', 'fable'];
 
 export function readJson<T>(p: string, fallback: T): T {
   try {
@@ -36,6 +35,7 @@ export const DEFAULT_CONFIG: OfficeConfig = {
   name: 'Coding Agents Office',
   brain: './brain',
   port: 4520,
+  provider: 'claude',
   model: 'sonnet',
   projects: [],
   approval: { push: true, pullRequest: true },
@@ -46,7 +46,8 @@ export const DEFAULT_CONFIG: OfficeConfig = {
 
 export function normalizeConfig(raw: Partial<OfficeConfig>, base: OfficeConfig = DEFAULT_CONFIG): OfficeConfig {
   const merged = deepMerge(base as unknown as Record<string, unknown>, raw as Record<string, unknown>) as unknown as OfficeConfig;
-  const model = MODELS.includes(merged.model) ? merged.model : 'sonnet';
+  const provider: ProviderId = isProviderId(merged.provider) ? merged.provider : 'claude';
+  const model = normalizeModelForProvider(provider, merged.model);
   const projects: Project[] = Array.isArray(merged.projects)
     ? merged.projects
         .filter((p): p is Project => !!p && typeof p.path === 'string' && p.path.trim().length > 0)
@@ -67,6 +68,7 @@ export function normalizeConfig(raw: Partial<OfficeConfig>, base: OfficeConfig =
     name: String(merged.name || DEFAULT_CONFIG.name),
     brain: String(merged.brain || './brain'),
     port,
+    provider,
     model,
     projects,
     approval: { push: merged.approval?.push !== false, pullRequest: merged.approval?.pullRequest !== false },
@@ -102,7 +104,13 @@ export function loadConfig(root: string = ROOT, env: NodeJS.ProcessEnv = process
   if (env.PORT && !env.CO_PORT) config.port = clampInt(env.PORT, 1, 65535, config.port);
   if (env.CO_NAME) config.name = env.CO_NAME;
   if (env.CO_BRAIN) config.brain = env.CO_BRAIN;
-  if (env.CO_MODEL && MODELS.includes(env.CO_MODEL as ModelId)) config.model = env.CO_MODEL as ModelId;
+  if (isProviderId(env.CO_PROVIDER)) {
+    config.provider = env.CO_PROVIDER;
+    config.model = normalizeModelForProvider(config.provider, config.model);
+  }
+  if (env.CO_MODEL !== undefined && env.CO_MODEL.trim()) {
+    if (isValidModelForProvider(config.provider, env.CO_MODEL)) config.model = env.CO_MODEL.trim();
+  }
   return {
     ...config,
     root,

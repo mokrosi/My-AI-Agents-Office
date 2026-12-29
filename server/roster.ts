@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Agent, Department, DepartmentId, EffortId, ModelId, RosterResult } from '../shared/types.ts';
+import { CLAUDE_MODELS, isProviderId, isValidModelForProvider } from '../shared/providers.ts';
 import { readJson, ROOT } from './config.ts';
 
 export const DEPARTMENTS: Department[] = [
@@ -11,10 +12,10 @@ export const DEPARTMENTS: Department[] = [
 ];
 
 export const DEPARTMENT_IDS: DepartmentId[] = DEPARTMENTS.map((d) => d.id);
-export const MODELS: ModelId[] = ['sonnet', 'opus', 'fable'];
+export const MODELS: ModelId[] = [...CLAUDE_MODELS];
 export const EFFORTS: EffortId[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 
-const EDITABLE = ['name', 'role', 'does', 'tools', 'brief', 'model', 'effort'] as const;
+const EDITABLE = ['name', 'role', 'does', 'tools', 'brief', 'provider', 'model', 'effort'] as const;
 
 export function departmentLabel(id: DepartmentId): string {
   return DEPARTMENTS.find((d) => d.id === id)?.label ?? id;
@@ -35,7 +36,11 @@ export function validateRoster(agents: Agent[]): string[] {
     if (!a.role || !a.role.trim()) problems.push(`Agent "${a.id}" needs a role.`);
     if (!a.does || !a.does.trim()) problems.push(`Agent "${a.id}" needs a "does" description.`);
     if (!Array.isArray(a.tools)) problems.push(`Agent "${a.id}" must have a tools array.`);
-    if (a.model && !MODELS.includes(a.model)) problems.push(`Agent "${a.id}" has unknown model "${a.model}".`);
+    if (a.provider && !isProviderId(a.provider)) problems.push(`Agent "${a.id}" has unknown provider "${a.provider}".`);
+    const provider = isProviderId(a.provider) ? a.provider : 'claude';
+    if (a.model !== undefined && (!a.model.trim() || !isValidModelForProvider(provider, a.model))) {
+      problems.push(`Agent "${a.id}" has unknown model "${a.model}" for ${provider}.`);
+    }
     if (a.effort && !EFFORTS.includes(a.effort)) problems.push(`Agent "${a.id}" has unknown effort "${a.effort}".`);
     const brief = Array.isArray(a.brief) ? a.brief.join('\n') : (a.brief ?? '');
     if (brief.length > 2000) problems.push(`Agent "${a.id}" brief is ${brief.length} characters (limit 2000); use a skill for longer instructions.`);
@@ -76,6 +81,7 @@ export function loadRoster(root: string = ROOT, brainPath: string = path.join(ro
       does: a.does ?? '',
       tools: Array.isArray(a.tools) ? a.tools : [],
       ...(a.brief !== undefined ? { brief: a.brief } : {}),
+      ...(a.provider ? { provider: a.provider } : {}),
       ...(a.model ? { model: a.model } : {}),
       ...(a.effort ? { effort: a.effort } : {}),
     }));

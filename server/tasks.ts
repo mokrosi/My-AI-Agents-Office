@@ -6,10 +6,12 @@ import type {
   AgentStatus,
   DepartmentId,
   Project,
+  ProviderId,
   ResolvedConfig,
   Task,
   TaskLogEntry,
 } from '../shared/types.ts';
+import { defaultModelFor, isProviderId, isValidModelForProvider, normalizeModelForProvider } from '../shared/providers.ts';
 import { DEPARTMENT_IDS, deptAgents, findAgent, leadOf } from './roster.ts';
 import { projectIsGitRepo, resolveProjectPath } from './config.ts';
 import type { Runner } from './runner.ts';
@@ -35,6 +37,34 @@ export interface CreateTaskInput {
   routineId?: string;
   needsOk?: boolean;
   title?: string;
+  provider?: ProviderId;
+  model?: string;
+}
+
+/** Resolves the effective provider and model for one agent run (task override → seat → office → provider default). */
+export function resolveProviderModel(
+  agent: Agent | undefined,
+  config: Pick<ResolvedConfig, 'provider' | 'model'>,
+  override: { provider?: ProviderId; model?: string } = {},
+): { provider: ProviderId; model: string } {
+  const provider: ProviderId = override.provider ?? agent?.provider ?? config.provider ?? 'claude';
+  let model: string;
+  if (override.model !== undefined && override.model.trim() !== '') {
+    model = override.model.trim();
+  } else if (override.provider) {
+    model = normalizeModelForProvider(override.provider, undefined);
+  } else if (override.model !== undefined) {
+    model = normalizeModelForProvider(provider, override.model);
+  } else if (agent?.provider) {
+    model = agent.model?.trim() ? agent.model.trim() : normalizeModelForProvider(provider, undefined);
+  } else if (agent?.model?.trim()) {
+    model = normalizeModelForProvider(provider, agent.model);
+  } else {
+    model = normalizeModelForProvider(provider, config.model);
+  }
+  if (provider === 'claude' && !model) model = 'sonnet';
+  if (provider !== 'claude' && !model) model = defaultModelFor(provider);
+  return { provider, model };
 }
 
 export interface TaskStoreOptions {
@@ -162,6 +192,17 @@ export class TaskStore {
     } else if (this.opts.config.projects[0]) {
       projectId = this.opts.config.projects[0].id;
     }
+    if (input.provider !== undefined && !isProviderId(input.provider)) {
+      throw new Error(`Unknown provider "${String(input.provider)}".`);
+    }
+    if (input.model !== undefined && (typeof input.model !== 'string' || !isValidModelForProvider(input.provider ?? findAgent(this.opts.agents, agentId!)?.provider ?? this.opts.config.provider, input.model))) {
+      throw new Error(`Invalid model "${String(input.model)}" for provider "${input.provider ?? findAgent(this.opts.agents, agentId!)?.provider ?? this.opts.config.provider}".`);
+    }
+    const assignedAgent = findAgent(this.opts.agents, agentId!);
+    const resolved = resolveProviderModel(assignedAgent, this.opts.config, {
+      ...(input.provider ? { provider: input.provider } : {}),
+      ...(input.model !== undefined ? { model: input.model } : {}),
+    });
     const t = this.now();
     const at = typeof input.at === 'number' && input.at > t ? input.at : undefined;
     const task: Task = {
@@ -172,6 +213,8 @@ export class TaskStore {
       agent: agentId!,
       ...(team ? { team: true } : {}),
       projectId,
+      provider: resolved.provider,
+      model: resolved.model,
       status: at ? 'scheduled' : 'queued',
       source: input.source ?? 'user',
       ...(input.routineId ? { routineId: input.routineId } : {}),
@@ -182,7 +225,7 @@ export class TaskStore {
       sessions: [],
     };
     this.tasks.push(task);
-    this.log(task, 'system', `Task assigned to ${task.agent} (${input.dept})${team ? ' as a team' : ''}${at ? `, scheduled for ${new Date(at).toLocaleString()}` : ''}.`);
+    this.log(task, 'system', `Task assigned to ${task.agent} (${input.dept})${team ? ' as a team' : ''} via ${resolved.provider}${resolved.model ? ` · ${resolved.model}` : ''}${at ? `, scheduled for ${new Date(at).toLocaleString()}` : ''}.`);
     this.changed();
     if (!at) queueMicrotask(() => void this.pump());
     return task;
@@ -404,20 +447,28 @@ export class TaskStore {
   }
 
   private async runOne(task: Task, agent: Agent, prompt: string, project: Project, cwd: string): Promise<{ ok: boolean; output: string; costUsd?: number; error?: string }> {
-    this.log(task, 'system', `— ${agent.name} (${agent.role}) starts`, agent.id);
     this.setAgentStatus({ id: agent.id, status: 'thinking', taskId: task.id, activity: task.title, updatedAt: this.now() });
     const systemPrompt = buildSystemPrompt(agent, task, project, {
       brainPath: this.opts.brainPath,
       skills: this.opts.skills,
       ownerRules: this.opts.ownerRules?.(),
     });
-    const model = agent.model ?? this.opts.config.model;
+    const resolved = task.team
+      ? resolveProviderModel(agent, this.opts.config)
+      : resolveProviderModel(agent, this.opts.config, {
+          ...(task.provider ? { provider: task.provider } : {}),
+          ...(task.model !== undefined ? { model: task.model } : {}),
+        });
+    const { provider, model } = resolved;
+    this.log(task, 'system', `— ${agent.name} (${agent.role}) starts via ${provider}${model ? ` · ${model}` : ''}`, agent.id);
     const result = await this.opts.runner.runAgent({
       prompt,
       systemPrompt,
       cwd,
       brainDir: this.opts.brainPath,
       model,
+      provider,
+      ...(agent.effort ? { effort: agent.effort } : {}),
       timeoutMs: this.opts.config.timeoutSeconds * 1000,
       onLog: (entry) => {
         const kind = entry.kind === 'tool' ? 'tool' : entry.kind;
@@ -428,7 +479,7 @@ export class TaskStore {
       },
       onSession: (sessionId) => {
         if (!task.sessions.includes(sessionId)) task.sessions.push(sessionId);
-        this.opts.live?.trackOfficeSession(sessionId, project.name, cwd, model);
+        this.opts.live?.trackOfficeSession(sessionId, project.name, cwd, model, provider);
         this.changed();
       },
     });

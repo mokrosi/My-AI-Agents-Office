@@ -2,14 +2,16 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { Agent, AgentStatus, DepartmentId, OfficeState, Project, Routine, RoutineRunState, SkillSummary, WsMessage } from '../shared/types.ts';
+import type { Agent, AgentStatus, DepartmentId, EffortId, OfficeState, Project, ProviderId, Routine, RoutineRunState, SkillSummary, WsMessage } from '../shared/types.ts';
+import { isProviderId, isValidModelForProvider, normalizeModelForProvider } from '../shared/providers.ts';
 import { loadConfig, readJson, resolveProjectPath, ROOT, slug, type ResolvedConfig } from './config.ts';
-import { loadRoster } from './roster.ts';
+import { EFFORTS, loadRoster, validateRoster } from './roster.ts';
 import { loadBrain, readBrainNote } from './brain.ts';
 import { loadSkills, readSkillBody } from './skills.ts';
 import { loadRoutines, nextRun, saveRoutines, validateRoutines } from './routines.ts';
 import { TaskStore, type CreateTaskInput } from './tasks.ts';
-import { ClaudeRunner } from './runner.ts';
+import { ProviderRunner } from './runner.ts';
+import { probeProviders } from './providers.ts';
 import { LiveTracker } from './live.ts';
 import { hooksInstalled } from './check.ts';
 
@@ -45,6 +47,8 @@ function readOwnerRules(root: string): string {
 export interface OfficeRuntime {
   config: ResolvedConfig;
   agents: Agent[];
+  roster: { agents: Agent[]; problems: string[] };
+  providers: ReturnType<typeof probeProviders>;
   skills: SkillSummary[];
   tasks: TaskStore;
   live: LiveTracker;
@@ -64,6 +68,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
   const brain = loadBrain(config.brainPath);
   const live = new LiveTracker();
   const agentStatus: Record<string, AgentStatus> = {};
+  const providers = probeProviders();
   const routineStateFile = path.join(root, 'data', 'routines.json');
   const routineState: Record<string, RoutineRunState> = readJson<{ state?: Record<string, RoutineRunState> }>(routineStateFile, { state: {} }).state ?? {};
   let routines: Routine[] = loadRoutines(root).routines;
@@ -76,6 +81,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
     const { root: _root, brainPath: _brainPath, ...publicConfig } = config;
     return {
       config: publicConfig,
+      providers,
       roster: { agents, problems: roster.problems },
       tasks: tasks.list(),
       routines,
@@ -113,7 +119,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
     }, 200);
   };
 
-  const runner = new ClaudeRunner();
+  const runner = new ProviderRunner();
   const tasks = new TaskStore({
     config,
     agents,
@@ -150,6 +156,8 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
         routineId: routine.id,
         ...(routine.team ? { team: true } : {}),
         ...(routine.needsOk !== undefined ? { needsOk: routine.needsOk } : {}),
+        ...(routine.provider ? { provider: routine.provider } : {}),
+        ...(routine.model !== undefined ? { model: routine.model } : {}),
         ...(routine.projectId ? { projectId: routine.projectId } : {}),
       });
       routineState[routine.id] = { lastRun: Date.now(), lastTaskId: task.id, nextRun: nextRun(routine.when, new Date(Date.now() + 500))?.getTime() };
@@ -211,6 +219,8 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
   const runtime: OfficeRuntime = {
     config,
     agents,
+    roster,
+    providers,
     skills,
     tasks,
     live,
@@ -386,11 +396,85 @@ export function startServer(root: string = ROOT): http.Server {
           routineId: routine.id,
           ...(routine.team ? { team: true } : {}),
           ...(routine.needsOk !== undefined ? { needsOk: routine.needsOk } : {}),
+          ...(routine.provider ? { provider: routine.provider } : {}),
+          ...(routine.model !== undefined ? { model: routine.model } : {}),
           ...(routine.projectId ? { projectId: routine.projectId } : {}),
         });
         return sendJson(res, 201, { task });
       }
 
+      if (pathname === '/api/providers/default' && method === 'POST') {
+        const body = (await readBody(req)) as { provider?: unknown; model?: unknown };
+        if (!isProviderId(body.provider)) return sendJson(res, 400, { error: 'Unknown provider.' });
+        const provider: ProviderId = body.provider;
+        let model = normalizeModelForProvider(provider, undefined);
+        if (body.model !== undefined && body.model !== null) {
+          if (!isValidModelForProvider(provider, body.model)) return sendJson(res, 400, { error: `Invalid model for ${provider}.` });
+          model = provider === 'claude' ? normalizeModelForProvider(provider, body.model) : body.model.trim();
+        }
+        config.provider = provider;
+        config.model = model;
+        const existing = readJson<Record<string, unknown>>(localConfigFile, {});
+        existing.provider = provider;
+        existing.model = model;
+        fs.writeFileSync(localConfigFile, JSON.stringify(existing, null, 2) + '\n', 'utf8');
+        office.broadcast();
+        return sendJson(res, 200, { provider, model });
+      }
+      const agentMatch = pathname.match(/^\/api\/agents\/([^/]+)$/);
+      if (agentMatch && method === 'POST') {
+        const id = decodeURIComponent(agentMatch[1]!);
+        const agent = office.agents.find((a) => a.id === id);
+        if (!agent) return sendJson(res, 404, { error: 'Agent not found.' });
+        const body = (await readBody(req)) as Record<string, unknown>;
+        const patch: Partial<Agent> = {};
+        for (const key of ['name', 'role', 'does'] as const) {
+          if (body[key] === undefined) continue;
+          if (typeof body[key] !== 'string' || !(body[key] as string).trim()) return sendJson(res, 400, { error: `${key} must be a non-empty string.` });
+          patch[key] = (body[key] as string).trim();
+        }
+        if (body.tools !== undefined) {
+          if (!Array.isArray(body.tools) || body.tools.some((t) => typeof t !== 'string')) return sendJson(res, 400, { error: 'tools must be a list of strings.' });
+          patch.tools = body.tools as string[];
+        }
+        if (body.brief !== undefined) {
+          if (typeof body.brief !== 'string' && !(Array.isArray(body.brief) && body.brief.every((b) => typeof b === 'string'))) return sendJson(res, 400, { error: 'brief must be text.' });
+          patch.brief = body.brief as string | string[];
+        }
+        let nextProvider: ProviderId = agent.provider ?? 'claude';
+        if (body.provider !== undefined) {
+          if (!isProviderId(body.provider)) return sendJson(res, 400, { error: 'Unknown provider.' });
+          nextProvider = body.provider;
+          patch.provider = nextProvider;
+        }
+        if (body.model !== undefined) {
+          if (typeof body.model !== 'string') return sendJson(res, 400, { error: 'model must be a string.' });
+          const trimmed = body.model.trim();
+          if (trimmed && !isValidModelForProvider(nextProvider, trimmed)) return sendJson(res, 400, { error: `Invalid model for ${nextProvider}.` });
+          patch.model = trimmed;
+        } else if (patch.provider && agent.model && !isValidModelForProvider(nextProvider, agent.model)) {
+          patch.model = '';
+        }
+        if (body.effort !== undefined) {
+          if (body.effort !== '' && !EFFORTS.includes(body.effort as EffortId)) return sendJson(res, 400, { error: 'Invalid effort.' });
+          patch.effort = (body.effort || undefined) as EffortId | undefined;
+        }
+        Object.assign(agent, patch);
+        if (patch.model === '') delete agent.model;
+        if (patch.effort === undefined && 'effort' in body) delete agent.effort;
+        const agentsFile = path.join(root, 'office.agents.local.json');
+        const existing = readJson<{ agents?: Partial<Agent>[] }>(agentsFile, { agents: [] });
+        const list = Array.isArray(existing.agents) ? existing.agents : [];
+        const idx = list.findIndex((a) => a?.id === id);
+        const entry = { id, ...patch };
+        if (entry.model === '') delete (entry as Partial<Agent>).model;
+        if (idx >= 0) list[idx] = { ...list[idx], ...entry };
+        else list.push(entry);
+        fs.writeFileSync(agentsFile, JSON.stringify({ ...existing, agents: list }, null, 2) + '\n', 'utf8');
+        office.roster.problems.splice(0, office.roster.problems.length, ...validateRoster(office.agents));
+        office.broadcast();
+        return sendJson(res, 200, { agent });
+      }
       if (pathname === '/api/projects' && method === 'POST') {
         const body = (await readBody(req)) as Partial<Project>;
         const name = String(body.name ?? '').trim();
@@ -454,7 +538,7 @@ export function startServer(root: string = ROOT): http.Server {
 
   server.listen(config.port, '127.0.0.1', () => {
     console.log(`${config.name} listening on http://127.0.0.1:${config.port}`);
-    console.log(`  roster: ${office.agents.length} seats · skills: ${office.skills.length} · projects: ${config.projects.length} · model: ${config.model}`);
+    console.log(`  roster: ${office.agents.length} seats · skills: ${office.skills.length} · projects: ${config.projects.length} · default ${config.provider}${config.model ? ` · ${config.model}` : ''}`);
     if (config.projects.length === 0) console.log('  no projects yet — add a git repository under the Projects tab.');
   });
   return server;

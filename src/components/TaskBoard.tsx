@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentColor } from '../departments.ts';
+import { PROVIDERS, resolveSeatProvider } from '../../shared/providers.ts';
 import {
   agentDisplayName,
   approvalActionLabel,
@@ -12,6 +13,7 @@ import {
 } from '../format.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
+import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -46,6 +48,14 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   const projectName = (id: string | null | undefined): string => {
     if (!id) return 'Default project';
     return config.projects.find((p) => p.id === id)?.name ?? id;
+  };
+
+  const providerModel = (task: Task): { providerId: keyof typeof PROVIDERS; label: string; model: string } => {
+    const agent = agents.find((a) => a.id === task.agent);
+    const resolved = resolveSeatProvider(agent, config);
+    const providerId = task.provider ?? resolved.provider;
+    const provider = PROVIDERS[providerId] ?? PROVIDERS.claude;
+    return { providerId, label: provider.shortLabel, model: task.model ?? resolved.model };
   };
 
   const act = async (id: string, action: 'approve' | 'reject' | 'cancel'): Promise<void> => {
@@ -95,7 +105,7 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8rem] leading-snug font-medium text-foreground">{t.title}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {agentName(agents, t.agent)} · {taskSourceLabel(t.source)}
+                    {agentName(agents, t.agent)} · {providerModel(t).label} · {taskSourceLabel(t.source)}
                     {t.projectId ? ` · ${projectName(t.projectId)}` : ''}
                     {t.team ? ' · team' : ''} · {timeAgo(t.createdAt, now)}
                     {t.costUsd !== undefined ? ` · $${t.costUsd.toFixed(3)}` : ''}
@@ -123,6 +133,12 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                     {statusLabel(selected.status)}
                   </Badge>
                   <span>{agentName(agents, selected.agent)}</span>
+                  <span>·</span>
+                  <ProviderBadge
+                    provider={providerModel(selected).providerId}
+                    model={providerModel(selected).model}
+                    compact={false}
+                  />
                   <span>·</span>
                   <span>{taskSourceLabel(selected.source)}</span>
                   <span>·</span>

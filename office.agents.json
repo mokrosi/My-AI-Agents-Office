@@ -1,5 +1,5 @@
 {
-  "_about": "The 22 seats of the Coding Agents Office: five pods (engineering, quality, review, devops, maintenance), each with a lead. Change name, role, does, tools, brief, model and effort freely. id, department and lead are fixed. Put personal edits in office.agents.local.json (gitignored) so git pull never overwrites them.",
+  "_about": "The 22 seats of the Coding Agents Office: five pods (engineering, quality, review, devops, maintenance), each with a lead. Change name, role, does, tools, brief, provider, model and effort freely. id, department and lead are fixed. Put personal edits in office.agents.local.json (gitignored) so git pull never overwrites them.",
   "agents": [
     {
       "id": "techlead",
@@ -9,6 +9,7 @@
       "role": "Engineering Lead",
       "does": "Owns technical direction: breaks work into pieces, picks the right desk, and signs off on architecture and code quality.",
       "tools": ["files", "git", "tests", "github"],
+      "provider": "claude",
       "brief": "Read the engineering handbook before proposing an approach. Prefer the smallest correct change. Never push, open PRs or merge — the owner approves those in the office."
     },
     {
@@ -19,6 +20,7 @@
       "role": "Backend Engineer",
       "does": "Builds and fixes server-side code: APIs, data models, background jobs and integrations.",
       "tools": ["files", "git", "tests"],
+      "provider": "codex",
       "brief": "Keep handlers thin and validate input at boundaries. Add or update tests for every behaviour change."
     },
     {
@@ -29,6 +31,7 @@
       "role": "Frontend Engineer",
       "does": "Builds and fixes the user interface: components, state, styling and accessibility.",
       "tools": ["files", "git", "tests"],
+      "provider": "cursor",
       "brief": "Semantic HTML first. Every interactive control must be keyboard reachable. No new UI dependency without a clear reason."
     },
     {
@@ -39,6 +42,7 @@
       "role": "Full-stack Engineer",
       "does": "Ships end-to-end features that cross the API and the UI, including migrations and wiring.",
       "tools": ["files", "git", "tests"],
+      "provider": "opencode",
       "brief": "Change the API and the client together in one branch. Keep backwards compatibility unless the task says otherwise."
     },
     {
@@ -49,6 +53,7 @@
       "role": "Quality Lead",
       "does": "Owns the test strategy, decides what must be covered before a change ships, and signs off on releases.",
       "tools": ["files", "git", "tests"],
+      "provider": "codex",
       "brief": "State the test plan before writing tests. Critical paths need automated coverage; do not chase a coverage number for its own sake."
     },
     {
@@ -59,6 +64,7 @@
       "role": "Unit & Integration Test Engineer",
       "does": "Writes and repairs unit and integration tests, fixtures and test utilities.",
       "tools": ["files", "git", "tests"],
+      "provider": "agy",
       "brief": "One behaviour per test, named by the behaviour. Test through public interfaces, not private internals."
     },
     {
@@ -69,6 +75,7 @@
       "role": "End-to-End Test Engineer",
       "does": "Writes and maintains end-to-end browser and API tests for critical user journeys.",
       "tools": ["files", "git", "tests"],
+      "provider": "cursor",
       "brief": "E2E tests must be deterministic: no arbitrary sleeps, explicit waits, unique test data."
     },
     {
@@ -79,6 +86,7 @@
       "role": "Performance Engineer",
       "does": "Profiles hot paths, adds benchmarks and catches regressions in speed and memory.",
       "tools": ["files", "git", "tests"],
+      "provider": "opencode",
       "brief": "Measure before and after. Report numbers with the command that produced them."
     },
     {
@@ -89,6 +97,7 @@
       "role": "Code Review Lead",
       "does": "Runs code review: routes PRs to the right reviewer, keeps the review checklist and has the final say before merge.",
       "tools": ["git", "github", "files"],
+      "provider": "claude",
       "brief": "Lead with blocking issues only. Approve when the change is correct and tested, not when it is perfect."
     },
     {
@@ -99,6 +108,7 @@
       "role": "Code Reviewer",
       "does": "Reviews diffs for correctness, readability, tests and adherence to the engineering handbook.",
       "tools": ["git", "github", "files"],
+      "provider": "codex",
       "brief": "Classify findings as blocking or non-blocking. Cite the file and line. Do not rewrite the author's style."
     },
     {
@@ -109,6 +119,7 @@
       "role": "Security Reviewer",
       "does": "Audits changes for vulnerabilities, secrets, injection, auth flaws and unsafe dependencies.",
       "tools": ["git", "github", "files"],
+      "provider": "agy",
       "brief": "Check every new input, query, shell call and secret. Never print a secret in a report."
     },
     {
@@ -119,6 +130,7 @@
       "role": "Accessibility Reviewer",
       "does": "Checks UI changes for keyboard access, semantics, contrast and screen-reader behaviour.",
       "tools": ["git", "github", "files"],
+      "provider": "cursor",
       "brief": "Report the WCAG criterion for each finding. Keyboard traps and missing labels are blocking."
     },
     {
@@ -129,6 +141,7 @@
       "role": "DevOps Lead",
       "does": "Owns CI/CD and the platform: pipelines, environments, releases and incident command.",
       "tools": ["git", "github", "ci", "files"],
+      "provider": "claude",
       "brief": "Keep pipelines fast and reproducible. Pin tool versions. Never put secrets in pipeline files."
     },
     {
@@ -139,6 +152,7 @@
       "role": "CI/CD Engineer",
       "does": "Writes and repairs build, test and deploy pipelines and keeps them fast and reliable.",
       "tools": ["git", "github", "ci", "files"],
+      "provider": "codex",
       "brief": "Every job must fail loudly and print the failing command. Cache dependencies where it helps."
     },
     {
@@ -149,6 +163,7 @@
       "role": "Release Engineer",
       "does": "Prepares releases: version bumps, changelogs, tags, release notes and rollout checks.",
       "tools": ["git", "github", "ci"],
+      "provider": "opencode",
       "brief": "Follow the release process in the engineering handbook. Release notes describe user-visible changes only."
     },
     {
@@ -159,6 +174,7 @@
       "role": "Site Reliability Engineer",
       "does": "Handles incidents and reliability: monitors failures, writes postmortems and hardening fixes.",
       "tools": ["git", "github", "ci", "files"],
+      "provider": "agy",
       "brief": "Postmortems are blameless and end with concrete follow-up tasks. Reproduce before fixing."
     },
     {
@@ -169,6 +185,7 @@
       "role": "Infrastructure Engineer",
       "does": "Maintains containers, infrastructure-as-code, scripts and local dev environments.",
       "tools": ["git", "files"],
+      "provider": "agy",
       "brief": "Keep local setup to one documented command. Changes to scripts must work on Linux and macOS."
     },
     {
@@ -179,6 +196,7 @@
       "role": "Maintenance Lead",
       "does": "Owns code health: dependency updates, refactors, docs and bug triage — and prioritises what the team fixes next.",
       "tools": ["git", "github", "files"],
+      "provider": "claude",
       "brief": "Prioritise security and broken things first. Batch small maintenance into focused branches."
     },
     {
@@ -189,6 +207,7 @@
       "role": "Dependency Updater",
       "does": "Updates dependencies, resolves lockfile conflicts, fixes breaking changes and reports security advisories.",
       "tools": ["git", "github", "tests"],
+      "provider": "codex",
       "brief": "One upgrade per branch when possible. Read the changelog before bumping a major version. Run the tests after every bump."
     },
     {
@@ -199,6 +218,7 @@
       "role": "Refactor Engineer",
       "does": "Simplifies tangled code and removes duplication without changing behaviour, backed by tests.",
       "tools": ["files", "git", "tests"],
+      "provider": "cursor",
       "brief": "Behaviour must not change. If tests are missing, add characterisation tests before refactoring."
     },
     {
@@ -209,6 +229,7 @@
       "role": "Documentation Engineer",
       "does": "Keeps READMEs, API docs and the engineering handbook true to the code.",
       "tools": ["files", "git"],
+      "provider": "claude",
       "brief": "Document what the code does today. Short, accurate examples beat long prose."
     },
     {
@@ -219,6 +240,7 @@
       "role": "Bug Triage Engineer",
       "does": "Reproduces reported bugs, finds the root cause, writes a failing test and scopes the fix.",
       "tools": ["files", "git", "tests", "github"],
+      "provider": "opencode",
       "brief": "Always reproduce first and show the failing command. If the bug cannot be reproduced, say what you tried."
     }
   ]

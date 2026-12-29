@@ -4,6 +4,7 @@ export type IconName =
   | 'office'
   | 'tasks'
   | 'team'
+  | 'providers'
   | 'live'
   | 'routines'
   | 'skills'
@@ -49,6 +50,16 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M3.2 19.2a5.8 5.8 0 0 1 11.6 0" />
       <path d="M16 5.2a3 3 0 0 1 0 5.6" />
       <path d="M17.4 13.6a5 5 0 0 1 3.4 4.6" />
+    </>
+  ),
+  providers: (
+    <>
+      <rect x="3.5" y="7" width="17" height="12" rx="2.4" />
+      <path d="M8 7V4.5" />
+      <path d="M16 7V4.5" />
+      <path d="M8.5 12v2" />
+      <path d="M15.5 12v2" />
+      <path d="M9.5 16.2h5" />
     </>
   ),
   live: (

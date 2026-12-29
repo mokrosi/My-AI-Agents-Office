@@ -31,6 +31,13 @@ describe('normalizeConfig', () => {
     expect(c.projects).toEqual([{ id: 'my-app', name: 'My App', path: '/tmp/my-app' }]);
   });
 
+  it('normalizes provider and provider-specific models', () => {
+    expect(normalizeConfig({ provider: 'codex', model: 'gpt-5.3-codex' })).toMatchObject({ provider: 'codex', model: 'gpt-5.3-codex' });
+    expect(normalizeConfig({ provider: 'codex', model: 'sonnet' })).toMatchObject({ provider: 'codex', model: 'gpt-5.3-codex' });
+    expect(normalizeConfig({ provider: 'opencode', model: 'sonnet' })).toMatchObject({ provider: 'opencode', model: '' });
+    expect(normalizeConfig({ provider: 'bogus' as never, model: 'opus' })).toMatchObject({ provider: 'claude', model: 'opus' });
+  });
+
   it('treats approval as enabled unless explicitly false', () => {
     expect(normalizeConfig({ approval: { push: false, pullRequest: true } }).approval).toEqual({ push: false, pullRequest: true });
     expect(normalizeConfig({}).approval).toEqual({ push: true, pullRequest: true });
@@ -55,6 +62,20 @@ describe('loadConfig', () => {
     expect(c.port).toBe(5001);
     expect(c.name).toBe('Env Office');
     expect(c.model).toBe('opus');
+  });
+
+  it('applies provider and model environment overrides', () => {
+    const root = tmpDir();
+    fs.writeFileSync(path.join(root, 'office.config.json'), JSON.stringify({ port: 4520 }));
+    const c = loadConfig(root, { CO_PROVIDER: 'codex', CO_MODEL: 'gpt-5.3-codex' });
+    expect(c.provider).toBe('codex');
+    expect(c.model).toBe('gpt-5.3-codex');
+    const switched = loadConfig(root, { CO_PROVIDER: 'cursor' });
+    expect(switched.provider).toBe('cursor');
+    expect(switched.model).toBe('auto');
+    const ignored = loadConfig(root, { CO_PROVIDER: 'bogus', CO_MODEL: 'sonnet' });
+    expect(ignored.provider).toBe('claude');
+    expect(ignored.model).toBe('sonnet');
   });
 
   it('resolves relative project paths against the office root', () => {
