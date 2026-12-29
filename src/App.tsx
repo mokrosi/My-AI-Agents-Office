@@ -141,7 +141,21 @@ function SidebarBrand({ name }: { name: string }) {
 
 function SidebarStatus({ state, connected }: { state: OfficeState | null; connected: boolean }) {
   const { state: sidebarState, isMobile, toggleSidebar } = useSidebar();
-  if (sidebarState === 'collapsed' && !isMobile) return null;
+  if (sidebarState === 'collapsed' && !isMobile) {
+    return (
+      <div className="flex justify-center">
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+          aria-label="Expand sidebar"
+          title="Expand sidebar (Ctrl/⌘ B)"
+        >
+          <Icon name="chevronRight" size={14} />
+        </button>
+      </div>
+    );
+  }
   const row = 'flex items-center justify-between gap-2 text-xs';
   return (
     <div className="flex flex-col gap-2">
@@ -229,7 +243,7 @@ function FloorGuide({
                 onClick={() => lead && onPick(lead.id)}
                 aria-label={`Inspect ${departmentLabel(dept.id)} pod lead`}
               >
-                <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(dept.id), boxShadow: `0 0 8px ${departmentColor(dept.id)}` }} />
+                <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(dept.id) }} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8rem] font-medium text-foreground">{departmentLabel(dept.id)}</span>
                   <span className="block text-xs text-muted-foreground">
@@ -298,6 +312,53 @@ function LoadingView() {
   );
 }
 
+function NavMenu({
+  tab,
+  pendingApprovals,
+  activeSessions,
+  onSelectTab,
+}: {
+  tab: Tab;
+  pendingApprovals: number;
+  activeSessions: number;
+  onSelectTab: (next: Tab) => void;
+}) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  return (
+    <SidebarMenu className="gap-0.5">
+      {TABS.map((t) => {
+        const count = t.id === 'tasks' ? pendingApprovals : t.id === 'live' ? activeSessions : 0;
+        const tone = t.id === 'tasks' ? 'warning' : 'info';
+        return (
+          <SidebarMenuItem key={t.id}>
+            <SidebarMenuButton
+              isActive={tab === t.id}
+              aria-current={tab === t.id ? 'page' : undefined}
+              tooltip={t.label}
+              onClick={() => {
+                onSelectTab(t.id);
+                if (isMobile) setOpenMobile(false);
+              }}
+              className="nav-item h-9 gap-2.5 rounded-lg px-2.5 text-[0.82rem]"
+            >
+              <Icon name={t.icon} size={16} />
+              <span className="flex-1">{t.label}</span>
+              {count > 0 && (
+                <>
+                  <span className="nav-count" data-tone={tone} aria-hidden="true">
+                    {count}
+                  </span>
+                  <span className="sr-only">{count} {t.id === 'tasks' ? 'awaiting approval' : 'active sessions'}</span>
+                </>
+              )}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        );
+      })}
+    </SidebarMenu>
+  );
+}
+
 export default function App() {
   const [state, setState] = useState<OfficeState | null>(null);
   const [connected, setConnected] = useState(false);
@@ -305,7 +366,6 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(() => tabFromHash());
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('seat'));
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const [composerKey, setComposerKey] = useState(0);
   const now = useNow();
 
   useEffect(() => {
@@ -414,34 +474,7 @@ export default function App() {
                 Workspace
               </SidebarGroupLabel>
               <SidebarGroupContent>
-                <SidebarMenu className="gap-0.5">
-                  {TABS.map((t) => {
-                    const count = t.id === 'tasks' ? pendingApprovals : t.id === 'live' ? activeSessions : 0;
-                    const tone = t.id === 'tasks' ? 'warning' : 'info';
-                    return (
-                      <SidebarMenuItem key={t.id}>
-                        <SidebarMenuButton
-                          isActive={tab === t.id}
-                          aria-current={tab === t.id ? 'page' : undefined}
-                          tooltip={t.label}
-                          onClick={() => selectTab(t.id)}
-                          className="nav-item h-9 gap-2.5 rounded-lg px-2.5 text-[0.82rem]"
-                        >
-                          <Icon name={t.icon} size={16} />
-                          <span className="flex-1">{t.label}</span>
-                          {count > 0 && (
-                            <>
-                              <span className="nav-count" data-tone={tone} aria-hidden="true">
-                                {count}
-                              </span>
-                              <span className="sr-only">{count} {t.id === 'tasks' ? 'awaiting approval' : 'active sessions'}</span>
-                            </>
-                          )}
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-                    );
-                  })}
-                </SidebarMenu>
+                <NavMenu tab={tab} pendingApprovals={pendingApprovals} activeSessions={activeSessions} onSelectTab={selectTab} />
               </SidebarGroupContent>
             </SidebarGroup>
           </SidebarContent>
@@ -460,7 +493,7 @@ export default function App() {
             {state && (
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 {pendingApprovals > 0 && (
-                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-xs text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
+                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-xs tabular text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
                     <Icon name="alert" size={13} />
                     {pendingApprovals} approval{pendingApprovals === 1 ? '' : 's'}
                   </Button>
@@ -550,15 +583,11 @@ export default function App() {
                         </div>
                       </div>
                       <Composer
-                        key={`${selectedAgent?.department ?? 'engineering'}-${selectedAgent?.id ?? ''}-${composerKey}`}
                         agents={state.roster.agents}
                         config={state.config}
                         initialDept={(selectedAgent?.department as DepartmentId | undefined) ?? 'engineering'}
                         initialAgent={selectedAgent && !selectedAgent.lead ? selectedAgent.id : null}
-                        onCreated={(id) => {
-                          setSelectedTaskId(id);
-                          setComposerKey((k) => k + 1);
-                        }}
+                        onCreated={(id) => setSelectedTaskId(id)}
                       />
                     </>
                   )}
@@ -569,10 +598,7 @@ export default function App() {
                         compact
                         agents={state.roster.agents}
                         config={state.config}
-                        onCreated={(id) => {
-                          setSelectedTaskId(id);
-                          setComposerKey((k) => k + 1);
-                        }}
+                        onCreated={(id) => setSelectedTaskId(id)}
                       />
                       <TaskBoard
                         tasks={state.tasks}
