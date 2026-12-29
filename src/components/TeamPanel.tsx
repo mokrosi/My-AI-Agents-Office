@@ -3,6 +3,7 @@ import { departmentColor, departmentLabel, DEPARTMENTS } from '../departments.ts
 import { PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
 import Icon from './Icon.tsx';
+import { ProviderBadge } from './ProviderBadge.tsx';
 import { Badge } from './reui/badge.tsx';
 
 interface Props {
@@ -40,7 +41,6 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                 const st = statuses[a.id];
                 const status = st?.status ?? 'idle';
                 const { provider: providerId, model } = resolveSeatProvider(a, config);
-                const provider = PROVIDERS[providerId];
                 return (
                   <button
                     key={a.id}
@@ -64,15 +64,8 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                           )}
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">{a.role}</div>
-                        <div className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span
-                            className="inline-block size-2 rounded-full"
-                            style={{ background: provider.color, boxShadow: `0 0 6px ${provider.color}` }}
-                            aria-hidden
-                          />
-                          <span className="font-medium text-foreground/85">{provider.label}</span>
-                          <span aria-hidden>·</span>
-                          <span className="font-mono">{modelLabel(model)}</span>
+                        <div className="mt-1">
+                          <ProviderBadge provider={providerId} model={model} compact={false} />
                         </div>
                       </div>
                       <Badge variant={statusBadgeVariant(status)} size="sm" radius="full" className="shrink-0">

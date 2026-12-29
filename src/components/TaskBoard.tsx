@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentColor } from '../departments.ts';
-import { PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
+import { PROVIDERS, resolveSeatProvider } from '../../shared/providers.ts';
 import {
   agentDisplayName,
   approvalActionLabel,
@@ -13,6 +13,7 @@ import {
 } from '../format.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
+import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -49,12 +50,12 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
     return config.projects.find((p) => p.id === id)?.name ?? id;
   };
 
-  const providerModel = (task: Task): { providerId: keyof typeof PROVIDERS; label: string; color: string; model: string } => {
+  const providerModel = (task: Task): { providerId: keyof typeof PROVIDERS; label: string; model: string } => {
     const agent = agents.find((a) => a.id === task.agent);
     const resolved = resolveSeatProvider(agent, config);
     const providerId = task.provider ?? resolved.provider;
     const provider = PROVIDERS[providerId] ?? PROVIDERS.claude;
-    return { providerId, label: provider.shortLabel, color: provider.color, model: task.model ?? resolved.model };
+    return { providerId, label: provider.shortLabel, model: task.model ?? resolved.model };
   };
 
   const act = async (id: string, action: 'approve' | 'reject' | 'cancel'): Promise<void> => {
@@ -133,15 +134,11 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                   </Badge>
                   <span>{agentName(agents, selected.agent)}</span>
                   <span>·</span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className="inline-block size-2 rounded-full"
-                      style={{ background: providerModel(selected).color }}
-                      aria-hidden
-                    />
-                    {PROVIDERS[providerModel(selected).providerId].label}
-                    <span className="font-mono">{modelLabel(providerModel(selected).model)}</span>
-                  </span>
+                  <ProviderBadge
+                    provider={providerModel(selected).providerId}
+                    model={providerModel(selected).model}
+                    compact={false}
+                  />
                   <span>·</span>
                   <span>{taskSourceLabel(selected.source)}</span>
                   <span>·</span>

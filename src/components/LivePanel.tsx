@@ -1,7 +1,7 @@
 import type { LiveSession } from '../../shared/types.ts';
 import { timeAgo } from '../api.ts';
-import { PROVIDERS } from '../../shared/providers.ts';
 import { statusBadgeVariant, statusLabel } from '../format.ts';
+import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 
@@ -42,23 +42,10 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[0.85rem] font-medium text-foreground">{s.project}</div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
                   <span>{s.source === 'office' ? 'office run' : 'terminal session'}</span>
                   <span aria-hidden>·</span>
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="inline-block size-2 rounded-full"
-                      style={{ background: PROVIDERS[s.provider ?? 'claude'].color }}
-                      aria-hidden
-                    />
-                    {PROVIDERS[s.provider ?? 'claude'].shortLabel}
-                  </span>
-                  {s.model ? (
-                    <>
-                      <span aria-hidden>·</span>
-                      <span className="font-mono">{s.model}</span>
-                    </>
-                  ) : null}
+                  <ProviderBadge provider={s.provider ?? 'claude'} model={s.model} />
                   <span aria-hidden>·</span>
                   <span>{timeAgo(s.updatedAt, now)}</span>
                 </div>
@@ -68,7 +55,11 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
                 {statusLabel(s.status)}
               </Badge>
             </div>
-            {s.lastPrompt && <p className="border-l-2 border-primary/40 pl-2.5 text-[0.78rem] leading-relaxed text-foreground/85 italic">“{s.lastPrompt}”</p>}
+            {s.lastPrompt && (
+              <p className="rounded-md bg-white/[0.03] px-2.5 py-2 text-[0.78rem] leading-relaxed text-foreground/85 italic">
+                “{s.lastPrompt}”
+              </p>
+            )}
             {s.currentTool && (
               <div className="text-xs text-info-foreground">
                 Using <span className="font-mono">{s.currentTool}</span>…

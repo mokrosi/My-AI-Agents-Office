@@ -192,6 +192,20 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
         </label>
       </div>
 
+      <p className="text-xs text-muted-foreground">
+        Runs on{' '}
+        <span className="font-medium text-foreground/85">
+          {providerOverride ? PROVIDERS[providerOverride].label : effectiveProvider.label}
+        </span>
+        {' · '}
+        <span className="font-mono text-foreground/85">
+          {modelOverride.trim()
+            ? modelOverride.trim()
+            : modelLabel(providerOverride ? defaultModelFor(providerOverride) : effective.model)}
+        </span>
+        {!providerOverride && !modelOverride.trim() ? ' (seat default)' : ''}
+      </p>
+
       <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
         <Textarea
           value={text}

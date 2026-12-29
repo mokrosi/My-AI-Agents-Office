@@ -5,6 +5,7 @@ import { post } from '../api.ts';
 import { departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
 import Icon from './Icon.tsx';
+import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -85,17 +86,8 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(agent.department) }} />
             {departmentLabel(agent.department)} pod
           </div>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-            <span
-              className="inline-block size-2 rounded-full"
-              style={{ background: effectiveProvider.color, boxShadow: `0 0 6px ${effectiveProvider.color}` }}
-              aria-hidden
-            />
-            <span className="font-medium text-foreground/85">
-              {effectiveProvider.label} · {effectiveProvider.character}
-            </span>
-            <span aria-hidden>·</span>
-            <span className="font-mono">{modelLabel(effective.model)}</span>
+          <div className="mt-1">
+            <ProviderBadge provider={effective.provider} model={effective.model} compact={false} showCharacter />
           </div>
         </div>
         <button

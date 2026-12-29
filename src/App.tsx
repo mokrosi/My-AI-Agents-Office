@@ -14,6 +14,7 @@ import SkillsPanel from './components/SkillsPanel.tsx';
 import BrainPanel from './components/BrainPanel.tsx';
 import ProjectsPanel from './components/ProjectsPanel.tsx';
 import Icon, { type IconName } from './components/Icon.tsx';
+import { ProviderMark } from './components/ProviderBadge.tsx';
 import { Badge } from './components/reui/badge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './components/reui/alert.tsx';
 import { Skeleton } from './components/ui/skeleton.tsx';
@@ -155,7 +156,10 @@ function SidebarStatus({ state, connected }: { state: OfficeState | null; connec
       <div className="flex flex-col gap-1 text-muted-foreground">
         <div className={row}>
           <span>Provider</span>
-          <span className="text-sidebar-foreground">{state ? PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider : '—'}</span>
+          <span className="inline-flex items-center gap-1.5 text-sidebar-foreground">
+            {state ? <ProviderMark provider={state.config.provider} size="sm" /> : null}
+            {state ? (PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider) : '—'}
+          </span>
         </div>
         <div className={row}>
           <span>Model</span>
@@ -257,14 +261,10 @@ function FloorGuide({
       )}
       <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5">
         <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Provider characters</div>
-        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <ul className="flex flex-col gap-1.5 text-xs text-muted-foreground">
           {PROVIDER_LIST.map((p) => (
             <li key={p.id} className="flex items-center gap-2">
-              <span
-                className="inline-block size-2 flex-none rounded-full"
-                style={{ background: p.color, boxShadow: `0 0 6px ${p.color}` }}
-                aria-hidden
-              />
+              <ProviderMark provider={p.id} size="sm" />
               <span className="font-medium text-foreground/85">{p.character}</span>
               <span>· {p.label}</span>
             </li>
@@ -465,12 +465,8 @@ export default function App() {
                     {pendingApprovals} approval{pendingApprovals === 1 ? '' : 's'}
                   </Button>
                 )}
-                <Badge variant="outline" radius="full" size="lg" className="font-mono text-xs text-muted-foreground">
-                  <span
-                    className="inline-block size-1.5 rounded-full"
-                    style={{ background: PROVIDERS[state.config.provider]?.color ?? '#8a94a8' }}
-                    aria-hidden
-                  />
+                <Badge variant="outline" radius="full" size="lg" className="gap-1.5 font-mono text-xs text-muted-foreground">
+                  <ProviderMark provider={state.config.provider} size="sm" />
                   {PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · {modelLabel(state.config.model)}
                 </Badge>
                 <Badge variant={state.hooksInstalled ? 'success-light' : 'warning-light'} radius="full" size="lg" title="Claude Code terminal hooks (npm run hooks:install)">

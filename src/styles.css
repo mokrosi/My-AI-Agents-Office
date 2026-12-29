@@ -305,6 +305,10 @@
   line-height: 1.7;
   color: #cdd4e3;
 }
+.provider-mark {
+  /* Solid colour swatch — no glow halo; large marks carry an inset ring via inline style. */
+  border: 1px solid transparent;
+}
 .status-dot {
   display: inline-block;
   width: 0.45rem;
