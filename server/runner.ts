@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import type { EffortId, ProviderId, TaskLogEntry } from '../shared/types.ts';
 import { PROVIDERS, isProviderId } from '../shared/providers.ts';
 
@@ -57,6 +57,25 @@ export const ALLOWED_TOOLS = [
   'Bash(gh run list:*)',
   'Bash(gh run view:*)',
 ];
+
+/** Belt and braces on top of the allowlist: these also override allow rules in the user's own Claude settings. */
+export const DISALLOWED_TOOLS = ['Bash(git push:*)', 'Bash(gh pr create:*)', 'Bash(gh pr merge:*)', 'Bash(npm publish:*)'];
+
+/**
+ * Git environment for agent processes that rewrites network push URLs to a dead one, so a CLI without
+ * a tool allowlist cannot push by accident. Local-path remotes are left alone so test suites that push
+ * to temporary repositories keep working. It raises the bar; it is not a sandbox.
+ */
+export function pushBlockEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const start = Number(base.GIT_CONFIG_COUNT) || 0;
+  const prefixes = ['https://', 'http://', 'ssh://', 'git@', 'git://'];
+  const env: NodeJS.ProcessEnv = { GIT_CONFIG_COUNT: String(start + prefixes.length) };
+  prefixes.forEach((prefix, i) => {
+    env[`GIT_CONFIG_KEY_${start + i}`] = 'url.blocked-until-owner-approves://.pushInsteadOf';
+    env[`GIT_CONFIG_VALUE_${start + i}`] = prefix;
+  });
+  return env;
+}
 
 export interface AgentRunInput {
   prompt: string;
@@ -416,13 +435,14 @@ export function parseProviderStreamLine(provider: ProviderId, line: string): Par
   }
 }
 
-export function claudeArgs(input: Pick<AgentRunInput, 'systemPrompt' | 'brainDir' | 'model'>): string[] {
+export function claudeArgs(input: Pick<AgentRunInput, 'systemPrompt' | 'brainDir' | 'model' | 'effort'>): string[] {
   const args = [
     '-p',
     '--output-format',
     'stream-json',
     '--verbose',
     ...(input.model.trim() ? ['--model', input.model.trim()] : []),
+    ...(input.effort ? ['--effort', input.effort] : []),
     '--permission-mode',
     'acceptEdits',
     '--add-dir',
@@ -431,6 +451,8 @@ export function claudeArgs(input: Pick<AgentRunInput, 'systemPrompt' | 'brainDir
     input.systemPrompt,
     '--allowedTools',
     ...ALLOWED_TOOLS,
+    '--disallowedTools',
+    ...DISALLOWED_TOOLS,
   ];
   return args;
 }
@@ -506,6 +528,14 @@ export function buildInvocation(
 export class ProviderRunner implements Runner {
   private readonly binaries: Partial<Record<ProviderId, string>>;
 
+  private readonly running = new Set<(signal: NodeJS.Signals) => void>();
+
+  /** Stops every agent process tree; used on shutdown, since detached children outlive the server. */
+  stopAll(): void {
+    for (const kill of this.running) kill('SIGTERM');
+    this.running.clear();
+  }
+
   constructor(binaries: Partial<Record<ProviderId, string>> | string = {}) {
     this.binaries = typeof binaries === 'string' ? { claude: binaries } : binaries;
   }
@@ -524,9 +554,12 @@ export class ProviderRunner implements Runner {
       const invocation = buildInvocation(provider, input, command);
       let child;
       try {
+        const env = { ...process.env, ...input.env };
         child = spawn(invocation.command, invocation.args, {
           cwd: input.cwd,
-          env: { ...process.env, ...input.env, CO_OFFICE_RUN: '1', CO_PROVIDER: provider },
+          env: { ...env, ...pushBlockEnv(env), CO_OFFICE_RUN: '1', CO_PROVIDER: provider },
+          // Own process group, so a timeout also stops dev servers the agent left running.
+          detached: true,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (e) {
@@ -540,11 +573,25 @@ export class ProviderRunner implements Runner {
       let timedOut = false;
       let sawTerminalLog = false;
       const assistantChunks: string[] = [];
+      const killGroup = (signal: NodeJS.Signals): void => {
+        if (child.pid === undefined) return;
+        try {
+          process.kill(-child.pid, signal);
+        } catch {
+          child.kill(signal);
+        }
+      };
+      this.running.add(killGroup);
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGTERM');
-        setTimeout(() => child.kill('SIGKILL'), 3000).unref();
+        killGroup('SIGTERM');
+        setTimeout(() => killGroup('SIGKILL'), 3000).unref();
       }, Math.max(10_000, input.timeoutMs));
+      // Leftover grandchildren can hold stdout open and stall `close` forever.
+      child.on('exit', () => {
+        clearTimeout(timer);
+        setTimeout(() => killGroup('SIGKILL'), 2000).unref();
+      });
 
       const assistantText = (): string => assistantChunks.join('\n\n').trim();
 
@@ -591,6 +638,7 @@ export class ProviderRunner implements Runner {
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        this.running.delete(killGroup);
         if (buffer.trim()) handleLine(buffer.trim());
         const text = assistantText();
         if (timedOut) {
@@ -633,22 +681,25 @@ export class ProviderRunner implements Runner {
   }
 
   async pushAndOpenPR(input: PushInput): Promise<PushResult> {
-    const push = spawnSync('git', ['push', '-u', 'origin', input.branch], { cwd: input.cwd, encoding: 'utf8', timeout: 60_000 });
-    if (push.status !== 0) {
-      return { ok: false, error: (push.stderr || push.stdout || 'git push failed').trim().slice(0, 500) };
-    }
+    const push = await exec('git', ['push', '-u', 'origin', input.branch], input.cwd);
+    if (!push.ok) return { ok: false, error: (push.stderr || push.stdout || 'git push failed').trim().slice(0, 500) };
     if (!input.openPr) return { ok: true };
-    const pr = spawnSync('gh', ['pr', 'create', '--fill', '--head', input.branch], { cwd: input.cwd, encoding: 'utf8', timeout: 60_000 });
+    const pr = await exec('gh', ['pr', 'create', '--fill', '--head', input.branch], input.cwd);
     const out = `${pr.stdout}\n${pr.stderr}`.trim();
-    if (pr.status !== 0) {
-      // A PR may already exist for this branch.
-      const urlMatch = out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/);
-      if (urlMatch) return { ok: true, prUrl: urlMatch[0] };
-      return { ok: false, error: out.slice(0, 500) || 'gh pr create failed' };
-    }
     const url = out.match(/https:\/\/github\.com\/\S+\/pull\/\d+/);
+    // A PR may already exist for this branch, in which case gh fails but prints its URL.
+    if (!pr.ok && !url) return { ok: false, error: out.slice(0, 500) || 'gh pr create failed' };
     return { ok: true, ...(url ? { prUrl: url[0] } : {}) };
   }
+}
+
+/** Runs a command without blocking the server's event loop. */
+function exec(command: string, args: string[], cwd: string): Promise<{ ok: boolean; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    execFile(command, args, { cwd, encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) => {
+      resolve({ ok: !error, stdout, stderr: stderr || (error?.message ?? '') });
+    });
+  });
 }
 
 /** Backwards-compatible Claude-only runner. */

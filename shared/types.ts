@@ -121,6 +121,8 @@ export interface TaskLogEntry {
 export interface TaskApproval {
   reason: string;
   branch?: string;
+  /** Commit the owner was asked to approve; pushing is refused if the branch has moved. */
+  sha?: string;
   requestedAt: number;
 }
 

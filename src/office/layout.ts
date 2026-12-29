@@ -17,7 +17,7 @@ export interface PodZone {
 
 /**
  * Five pod zones inside one open-plan room. The lead is always seated first (back-left row),
- * which leaves the centre free for the meeting nook and the lounge for the left wall.
+ * which leaves the centre free for the boardroom and leaves the left wall for the server room and reception.
  */
 export const POD_ZONES: PodZone[] = [
   {

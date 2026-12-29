@@ -45,7 +45,16 @@ export function installInto(settings, command) {
   let changed = false;
   for (const event of EVENTS) {
     const entries = Array.isArray(out.hooks[event]) ? out.hooks[event] : [];
-    if (entries.some((entry) => Array.isArray(entry?.hooks) && entry.hooks.some(containsOurHook))) continue;
+    const ours = entries.flatMap((entry) => (Array.isArray(entry?.hooks) ? entry.hooks.filter(containsOurHook) : []));
+    if (ours.length > 0) {
+      // The repository may have moved since the hook was installed.
+      for (const hook of ours) {
+        if (hook.command === command) continue;
+        hook.command = command;
+        changed = true;
+      }
+      continue;
+    }
     entries.push({ hooks: [{ type: 'command', command }] });
     out.hooks[event] = entries;
     changed = true;

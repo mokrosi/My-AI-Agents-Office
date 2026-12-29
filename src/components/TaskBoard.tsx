@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentColor } from '../departments.ts';
@@ -41,12 +41,31 @@ function agentName(agents: Agent[], id: string | undefined): string {
 export default function TaskBoard({ tasks, agents, config, selectedId, onSelect, now }: Props) {
   const [filter, setFilter] = useState<TaskFilter>('all');
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ taskId: string; message: string } | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
   const activeCount = filterTasks(tasks, 'active').length;
   const approvalCount = filterTasks(tasks, 'approval').length;
   const visible = filterTasks(tasks, filter);
-  const selected = visible.find((t) => t.id === selectedId) ?? visible[0] ?? null;
+  const known = tasks.some((t) => t.id === selectedId);
+  // An id we do not know yet is a task just created whose snapshot is still on its way.
+  const selected = selectedId === null ? (visible[0] ?? null) : (visible.find((t) => t.id === selectedId) ?? null);
+  const fallbackId = selectedId === null ? (selected?.id ?? null) : null;
+
+  // Pin whatever is shown, so a newly arrived task can never slide under the Approve button.
+  useEffect(() => {
+    if (fallbackId) onSelect(fallbackId);
+  }, [fallbackId, onSelect]);
+
+  // A selection made elsewhere (header, inspector) must be visible; a task merely changing state must not move the filter.
+  useEffect(() => {
+    if (known && !visible.some((t) => t.id === selectedId)) setFilter('all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, known]);
+
+  const showFilter = (next: TaskFilter): void => {
+    setFilter(next);
+    onSelect(null);
+  };
 
   const projectName = (id: string | null | undefined): string => {
     if (!id) return 'Default project';
@@ -66,8 +85,10 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
     setError(null);
     try {
       await post(`/api/tasks/${encodeURIComponent(id)}/${action}`);
+      // Keep this task on screen with its result instead of advancing to the next one.
+      setFilter('all');
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError({ taskId: id, message: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(null);
     }
@@ -84,16 +105,15 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
       <div className="surface flex flex-col gap-2 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1">
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Tasks</h2>
-          <div className="inline-flex rounded-lg border border-border/80 bg-black/25 p-0.5" role="group" aria-label="Task filter">
-            <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+        <div className="pb-1">
+          <div className="inline-flex rounded-lg border border-border bg-background p-0.5" role="group" aria-label="Task filter">
+            <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => showFilter('all')}>
               All <span className="tabular text-muted-foreground">{tasks.length}</span>
             </button>
-            <button type="button" className={segBtn(filter === 'active')} aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>
+            <button type="button" className={segBtn(filter === 'active')} aria-pressed={filter === 'active'} onClick={() => showFilter('active')}>
               Active <span className={`tabular ${activeCount > 0 ? 'text-info-foreground' : 'text-muted-foreground'}`}>{activeCount}</span>
             </button>
-            <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => setFilter('approval')}>
+            <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => showFilter('approval')}>
               Approvals <span className={`tabular ${approvalCount > 0 ? 'text-warning-foreground' : 'text-muted-foreground'}`}>{approvalCount}</span>
             </button>
           </div>
@@ -105,10 +125,10 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 ? 'Nothing is waiting for your approval.'
                 : filter === 'active'
                   ? 'No tasks are queued or running right now.'
-                  : 'No tasks here yet. Assign one from the composer above.'}
+                  : 'No tasks yet. Describe one above and assign it.'}
             </span>
             {filter !== 'all' && tasks.length > 0 && (
-              <Button size="sm" variant="outline" onClick={() => setFilter('all')}>
+              <Button size="sm" variant="outline" onClick={() => showFilter('all')}>
                 Show all tasks
               </Button>
             )}
@@ -116,7 +136,7 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
         )}
         <div className="flex max-h-[62svh] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
           {visible.map((t) => (
-            <button key={t.id} type="button" className="pick-card !py-2.5" data-selected={selected?.id === t.id} onClick={() => onSelect(t.id)}>
+            <button key={t.id} type="button" className="pick-card !py-2.5" data-selected={selected?.id === t.id} aria-pressed={selected?.id === t.id} onClick={() => onSelect(t.id)}>
               <div className="flex items-start gap-2">
                 <span className="status-dot mt-1.5 !h-2 !w-2" style={{ background: departmentColor(t.dept) }} />
                 <span className="min-w-0 flex-1">
@@ -163,6 +183,7 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                   <span>·</span>
                   <span>created {timeAgo(selected.createdAt, now)}</span>
                   {selected.startedAt ? <span>· started {timeAgo(selected.startedAt, now)}</span> : null}
+                  {selected.status === 'scheduled' && selected.at ? <span>· starts {new Date(selected.at).toLocaleString()}</span> : null}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -195,9 +216,9 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
               </div>
             </div>
 
-            {error && (
+            {error?.taskId === selected.id && (
               <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
+                <AlertDescription>{error.message}</AlertDescription>
               </Alert>
             )}
 
@@ -228,20 +249,20 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
             )}
 
             <div className="grid gap-3 xl:grid-cols-2">
-              <div className="rounded-xl border border-border/70 bg-black/20 p-3.5">
-                <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Task</div>
+              <div className="rounded-xl border border-border bg-background p-3.5">
+                <div className="section-label mb-1.5">Task</div>
                 <div className="text-[0.8rem] leading-relaxed whitespace-pre-wrap text-foreground/85">{selected.text}</div>
               </div>
               {selected.output && (
                 <div className="rounded-xl border border-success/20 bg-success/[0.04] p-3.5">
-                  <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-success-foreground uppercase">Result</div>
+                  <div className="section-label mb-1.5 text-success-foreground">Result</div>
                   <div className="text-[0.8rem] leading-relaxed whitespace-pre-wrap text-foreground/85">{selected.output}</div>
                 </div>
               )}
             </div>
 
-            <div className="rounded-xl border border-border/70 bg-black/20 p-3.5">
-              <div className="mb-2 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Run log</div>
+            <div className="rounded-xl border border-border bg-background p-3.5">
+              <div className="section-label mb-2">Run log</div>
               {selected.logs.length === 0 && <div className="py-3 text-xs text-muted-foreground">No log entries yet.</div>}
               {hiddenLogs > 0 && (
                 <div className="mb-2 text-xs text-muted-foreground">

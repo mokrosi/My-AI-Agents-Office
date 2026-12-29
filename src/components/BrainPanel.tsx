@@ -56,16 +56,7 @@ export default function BrainPanel({ brain }: Props) {
 
   const note = brain.notes.find((n) => n.id === selected);
   return (
-    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Engineering brain</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Shared notes read by every agent before it acts.</p>
-        </div>
-        <Badge variant="outline" radius="full" size="lg" className="tabular">
-          {brain.notes.length} notes · {brain.links.length} links
-        </Badge>
-      </div>
+    <div className="flex flex-col gap-4">
       {brain.problems.length > 0 && (
         <Alert variant="warning">
           <AlertTitle>Brain link problems</AlertTitle>
@@ -75,7 +66,7 @@ export default function BrainPanel({ brain }: Props) {
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
         <div className="flex max-h-[70svh] flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
           {brain.notes.map((n) => (
-            <button key={n.id} type="button" className="pick-card" data-selected={selected === n.id} onClick={() => setSelected(n.id)}>
+            <button key={n.id} type="button" className="pick-card" data-selected={selected === n.id} aria-pressed={selected === n.id} onClick={() => setSelected(n.id)}>
               <strong className="block text-[0.82rem] font-medium text-foreground">{n.title}</strong>
               <div className="mt-0.5 font-mono text-xs text-muted-foreground">{n.id}</div>
               <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{n.excerpt}</div>
@@ -92,7 +83,7 @@ export default function BrainPanel({ brain }: Props) {
           ))}
           {brain.notes.length === 0 && <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No notes found in brain/.</div>}
         </div>
-        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4" aria-busy={loading}>
+        <div className="min-h-[320px] min-w-0 rounded-xl border border-border bg-background p-4" aria-busy={loading}>
           <div role="status" aria-live="polite" className="sr-only">
             {loading ? 'Loading note…' : ''}
           </div>

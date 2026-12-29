@@ -9,9 +9,22 @@ export type { ResolvedConfig } from '../shared/types.ts';
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export function readJson<T>(p: string, fallback: T): T {
+  let text: string;
   try {
-    return JSON.parse(fs.readFileSync(p, 'utf8')) as T;
+    text = fs.readFileSync(p, 'utf8');
   } catch {
+    return fallback;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    // Callers go on to rewrite the file, so keep a copy of what could not be read.
+    try {
+      fs.copyFileSync(p, `${p}.corrupt`);
+      console.error(`${p} is not valid JSON; a copy was saved as ${p}.corrupt.`);
+    } catch {
+      /* best effort */
+    }
     return fallback;
   }
 }

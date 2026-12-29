@@ -8,6 +8,8 @@ export type ProviderCharacterRig = ClawdRig;
 
 const INK = 0x1a1b26;
 const CROWN = 0xe8b84a;
+/** Orbit's ring lies close to flat, so it never crosses the face. */
+const HALO_TILT = 1.45;
 
 function roundedBox(w: number, h: number, d: number, r: number): RoundedBoxGeometry {
   return new RoundedBoxGeometry(w, h, d, 4, Math.min(r, Math.min(w, h, d) * 0.48));
@@ -36,6 +38,29 @@ function createCrownGeometry(): THREE.ExtrudeGeometry {
   });
   geo.center();
   return geo;
+}
+
+/** Classic mouse-pointer outline, centred, for Pointer's signature cursor. */
+function createPointerGeometry(): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0);
+  shape.lineTo(0, -0.42);
+  shape.lineTo(0.1, -0.32);
+  shape.lineTo(0.17, -0.47);
+  shape.lineTo(0.25, -0.43);
+  shape.lineTo(0.18, -0.29);
+  shape.lineTo(0.31, -0.28);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.018, bevelSize: 0.016, bevelSegments: 2 });
+  geo.center();
+  return geo;
+}
+
+/** A small curved smile shared by the four bots. */
+function createSmile(material: THREE.Material, width: number): THREE.Mesh {
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(width, 0.014, 8, 20, Math.PI), material);
+  smile.rotation.z = Math.PI;
+  return smile;
 }
 
 function addEmotes(anim: THREE.Group, topY: number) {
@@ -151,6 +176,15 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     face.add(visorGlow);
     eyes.push(visor);
     chassis.add(face);
+    const smile = createSmile(glowMat, 0.07);
+    smile.position.set(0, 0.29, 0.272);
+    chassis.add(smile);
+    for (const x of [-0.41, 0.41]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.07, 16), trimMat);
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(x, 0.52, 0);
+      chassis.add(bolt);
+    }
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 8), limbMat);
     antenna.position.set(0.26, 0.8, -0.04);
     chassis.add(antenna);
@@ -169,10 +203,30 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     body.position.set(0, 0.2, 0);
     body.castShadow = true;
     chassis.add(body);
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.275, 0.035, 10, 28), limbMat);
-    band.rotation.x = Math.PI / 2;
-    band.position.set(0, -0.06, 0);
-    chassis.add(band);
+    const hatMat = new THREE.MeshStandardMaterial({ color: 0xd8b57a, roughness: 0.9 });
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.045, 32), hatMat);
+    brim.position.set(0, 0.55, 0);
+    brim.castShadow = true;
+    chassis.add(brim);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.235, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), hatMat);
+    dome.position.set(0, 0.56, 0);
+    dome.castShadow = true;
+    chassis.add(dome);
+    const hatBand = new THREE.Mesh(new THREE.TorusGeometry(0.228, 0.028, 8, 32), limbMat);
+    hatBand.rotation.x = Math.PI / 2;
+    hatBand.position.set(0, 0.59, 0);
+    chassis.add(hatBand);
+    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.272, 0.055, 10, 28), new THREE.MeshStandardMaterial({ color: 0xe8936b, roughness: 0.85 }));
+    scarf.rotation.x = Math.PI / 2;
+    scarf.position.set(0, -0.03, 0);
+    chassis.add(scarf);
+    const pack = new THREE.Mesh(roundedBox(0.34, 0.36, 0.16, 0.07), limbMat);
+    pack.position.set(0, 0.2, -0.3);
+    pack.castShadow = true;
+    chassis.add(pack);
+    const smile = createSmile(glowMat, 0.06);
+    smile.position.set(0, 0.14, 0.27);
+    chassis.add(smile);
     face = new THREE.Group();
     face.position.set(0, 0.28, 0.24);
     const socket = new THREE.Mesh(roundedBox(0.34, 0.2, 0.08, 0.06), eyeMat);
@@ -192,8 +246,8 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     hoverRing.rotation.x = Math.PI / 2;
     hoverRing.position.y = 0.09;
     anim.add(hoverRing);
-    crownY = 0.82;
-    topY = 1.44;
+    crownY = 0.86;
+    topY = 1.48;
   } else if (provider === 'cursor') {
     floating = true;
     chassis.position.set(0, 0.4, 0);
@@ -201,11 +255,11 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     body.position.set(0, 0.3, 0);
     body.castShadow = true;
     chassis.add(body);
-    const crest = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.42, 4), trimMat);
-    crest.rotation.y = Math.PI / 4;
-    crest.position.set(0, 0.83, -0.04);
-    crest.castShadow = true;
-    chassis.add(crest);
+    const pointer = new THREE.Mesh(createPointerGeometry(), new THREE.MeshStandardMaterial({ color: 0xf6f2ff, roughness: 0.4, metalness: 0.1 }));
+    pointer.position.set(0.3, 0.92, 0);
+    pointer.rotation.z = -0.12;
+    pointer.castShadow = true;
+    chassis.add(pointer);
     const tail = new THREE.Mesh(roundedBox(0.16, 0.26, 0.14, 0.04), limbMat);
     tail.position.set(0, 0.28, -0.28);
     tail.rotation.x = -0.4;
@@ -214,6 +268,9 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     face.position.set(0, 0.38, 0.245);
     const screen = new THREE.Mesh(roundedBox(0.44, 0.22, 0.05, 0.04), eyeMat);
     face.add(screen);
+    const smile = createSmile(glowMat, 0.055);
+    smile.position.set(0, 0.17, 0.25);
+    chassis.add(smile);
     for (const x of [-0.1, 0.1]) {
       const eye = new THREE.Mesh(roundedBox(0.065, 0.13, 0.025, 0.02), glowMat);
       eye.position.set(x, 0, 0.035);
@@ -224,7 +281,7 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     const handGeo = roundedBox(0.17, 0.17, 0.17, 0.05);
     addArm(-1, -0.46, 0.28, 0.04, new THREE.Mesh(handGeo, trimMat), -0.3);
     addArm(1, 0.46, 0.28, 0.04, new THREE.Mesh(handGeo, trimMat), 0.3);
-    crownY = 1.02;
+    crownY = 0.72;
     topY = 1.54;
   } else {
     floating = true;
@@ -234,7 +291,7 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     body.castShadow = true;
     chassis.add(body);
     face = new THREE.Group();
-    face.position.set(0, 0.54, 0.3);
+    face.position.set(0, 0.54, 0.34);
     const glass = new THREE.Mesh(roundedBox(0.46, 0.27, 0.13, 0.09), eyeMat);
     face.add(glass);
     for (const x of [-0.11, 0.11]) {
@@ -251,9 +308,15 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
       new THREE.TorusGeometry(0.57, 0.026, 10, 48),
       new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.85, toneMapped: false }),
     );
-    halo.rotation.x = 1.15;
-    halo.position.set(0, 0.48, 0);
+    halo.rotation.x = HALO_TILT;
+    halo.position.set(0, 0.23, 0);
     chassis.add(halo);
+    const moon = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 12), trimMat);
+    moon.position.set(0.57, 0, 0);
+    halo.add(moon);
+    const smile = createSmile(glowMat, 0.06);
+    smile.position.set(0, 0.36, 0.375);
+    chassis.add(smile);
     crownY = 0.9;
     topY = 1.48;
   }
@@ -300,7 +363,7 @@ function createBotCharacter(provider: Exclude<ProviderId, 'claude'>, options: { 
     }
     if (halo) {
       halo.rotation.z = t * 0.7 + phase;
-      halo.rotation.x = 1.15 + Math.sin(t * 0.8 + phase) * 0.12 * amp;
+      halo.rotation.x = HALO_TILT + Math.sin(t * 0.8 + phase) * 0.06 * amp;
     }
 
     const arm = (i: number): ArmRig | undefined => arms[i];

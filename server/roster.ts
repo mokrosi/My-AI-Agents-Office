@@ -61,6 +61,11 @@ function applyOverride(base: Agent, patch: Partial<Agent>): Agent {
     // id, department and lead are fixed and intentionally ignored here.
     (out as unknown as Record<string, unknown>)[key] = patch[key];
   }
+  // An empty override clears the inherited model; a provider switch drops one it cannot run.
+  const provider = isProviderId(out.provider) ? out.provider : 'claude';
+  if (out.model !== undefined && (!out.model.trim() || (patch.provider && patch.model === undefined && !isValidModelForProvider(provider, out.model)))) {
+    delete out.model;
+  }
   return out;
 }
 

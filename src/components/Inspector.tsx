@@ -45,6 +45,8 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
   const name = agentDisplayName(agent.name);
   const effectiveProvider = PROVIDERS[effective.provider];
   const editProvider = PROVIDERS[provider];
+  // Saving an unchanged form would pin the seat to today's office default.
+  const dirty = provider !== effective.provider || model.trim() !== (agent.model ?? '');
 
   const save = async (): Promise<void> => {
     if (busy) return;
@@ -62,7 +64,12 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
   };
 
   return (
-    <aside className="surface flex flex-col gap-4 p-4" aria-label={`${name} inspector`}>
+    <aside className="surface flex flex-col gap-4 p-4"
+      aria-label={`${name} inspector`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
       <div className="flex items-start gap-3">
         <span
           className="avatar-badge"
@@ -100,7 +107,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border/70 bg-white/[0.02] px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2">
         <Badge variant={statusBadgeVariant(st)} size="lg" radius="full">
           <span className="status-dot !h-1.5 !w-1.5" data-status={st} />
           {statusLabel(st)}
@@ -112,9 +119,9 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
         <button
           type="button"
           onClick={() => onOpenTask(task.id)}
-          className="group rounded-xl border border-border/80 bg-white/[0.025] px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="group rounded-xl border border-border bg-card px-3 py-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/[0.06] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
-          <div className="mb-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Current / last task</div>
+          <div className="section-label mb-1">Latest task</div>
           <div className="text-[0.82rem] leading-snug font-medium text-foreground">{task.title}</div>
           <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{statusLabel(task.status)}</span>
@@ -126,18 +133,18 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
       )}
 
       <div>
-        <div className="mb-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">What this seat does</div>
+        <div className="section-label mb-1">What this seat does</div>
         <p className="text-[0.8rem] leading-relaxed text-foreground/85">{agent.does}</p>
       </div>
 
       {brief && (
         <div>
-          <div className="mb-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Standing brief</div>
+          <div className="section-label mb-1">Standing brief</div>
           <p
             tabIndex={0}
             role="region"
             aria-label="Standing brief"
-            className="max-h-44 overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-black/20 p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            className="max-h-44 overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-background p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             {brief}
           </p>
@@ -145,7 +152,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
       )}
 
       <div>
-        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Linked CLI</div>
+        <div className="section-label mb-1.5">Linked CLI</div>
         <div className="grid gap-2 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">Provider</span>
@@ -189,7 +196,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
           </label>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void save()} className="h-8 px-2.5 text-xs">
+          <Button size="sm" variant="outline" disabled={busy || !dirty} onClick={() => void save()} className="h-8 px-2.5 text-xs">
             {busy ? 'Saving…' : 'Save seat CLI'}
           </Button>
           <span role="status" aria-live="polite" className="text-xs text-success-foreground">
@@ -204,7 +211,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
       </div>
 
       <div>
-        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Tools</div>
+        <div className="section-label mb-1.5">Tools</div>
         <div className="flex flex-wrap gap-1.5">
           {agent.tools.map((t) => (
             <span key={t} className="chip">

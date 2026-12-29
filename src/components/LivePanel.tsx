@@ -13,32 +13,23 @@ interface Props {
 
 export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
   return (
-    <div className="surface flex flex-col gap-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">Live sessions</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Claude Code terminals and office runs from every linked provider tracked in real time.</p>
-        </div>
-        <Badge variant={sessions.length > 0 ? 'info-light' : 'outline'} radius="full" size="lg" className="tabular">
-          {sessions.length} session{sessions.length === 1 ? '' : 's'}
-        </Badge>
-      </div>
+    <div className="flex flex-col gap-4">
       {!hooksInstalled && (
         <Alert variant="warning">
           <AlertTitle>Terminal hooks are not installed</AlertTitle>
           <AlertDescription className="mt-1 block">
-            Run <code className="rounded bg-black/30 px-1 py-0.5 text-xs">npm run hooks:install</code> and restart your Claude Code sessions to see them here. Office-launched runs appear either way.
+            Run <code className="rounded bg-muted px-1 py-0.5 text-xs">npm run hooks:install</code> and restart your Claude Code sessions to see them here. Office-launched runs appear either way.
           </AlertDescription>
         </Alert>
       )}
       {sessions.length === 0 && (
         <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-          No live sessions right now.
+          No live sessions. Assign a task, or start Claude Code in a terminal with hooks installed.
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-2">
         {sessions.map((s) => (
-          <article key={s.sessionId} className="flex flex-col gap-2 rounded-xl border border-border/80 bg-white/[0.02] p-3.5">
+          <article key={s.sessionId} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[0.85rem] font-medium text-foreground">{s.project}</div>
