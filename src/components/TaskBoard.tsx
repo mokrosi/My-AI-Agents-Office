@@ -7,9 +7,11 @@ import {
   agentDisplayName,
   approvalActionLabel,
   approvalOutcomeNote,
+  filterTasks,
   statusBadgeVariant,
   statusLabel,
   taskSourceLabel,
+  type TaskFilter,
 } from '../format.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
@@ -37,12 +39,13 @@ function agentName(agents: Agent[], id: string | undefined): string {
 }
 
 export default function TaskBoard({ tasks, agents, config, selectedId, onSelect, now }: Props) {
-  const [filter, setFilter] = useState<'all' | 'approval'>('all');
+  const [filter, setFilter] = useState<TaskFilter>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
-  const approvalCount = tasks.filter((t) => t.status === 'waiting_approval').length;
-  const visible = filter === 'approval' ? tasks.filter((t) => t.status === 'waiting_approval') : tasks;
+  const activeCount = filterTasks(tasks, 'active').length;
+  const approvalCount = filterTasks(tasks, 'approval').length;
+  const visible = filterTasks(tasks, filter);
   const selected = visible.find((t) => t.id === selectedId) ?? visible[0] ?? null;
 
   const projectName = (id: string | null | undefined): string => {
@@ -71,8 +74,8 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   };
 
   const segBtn = (active: boolean): string =>
-    `inline-flex h-6.5 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-      active ? 'bg-white/[0.09] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+    `inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
+      active ? 'bg-white/[0.1] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
     }`;
 
   const logs = selected ? selected.logs.slice(-LOG_LIMIT) : [];
@@ -81,11 +84,14 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
       <div className="surface flex flex-col gap-2 p-3.5">
-        <div className="flex items-center justify-between gap-2 px-1 pb-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 pb-1">
           <h2 className="text-base font-semibold tracking-tight text-foreground">Tasks</h2>
           <div className="inline-flex rounded-lg border border-border/80 bg-black/25 p-0.5" role="group" aria-label="Task filter">
             <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
               All <span className="tabular text-muted-foreground">{tasks.length}</span>
+            </button>
+            <button type="button" className={segBtn(filter === 'active')} aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>
+              Active <span className={`tabular ${activeCount > 0 ? 'text-info-foreground' : 'text-muted-foreground'}`}>{activeCount}</span>
             </button>
             <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => setFilter('approval')}>
               Approvals <span className={`tabular ${approvalCount > 0 ? 'text-warning-foreground' : 'text-muted-foreground'}`}>{approvalCount}</span>
@@ -93,8 +99,19 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
           </div>
         </div>
         {visible.length === 0 && (
-          <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-            {filter === 'approval' ? 'Nothing is waiting for your approval.' : 'No tasks here yet. Assign one from the composer above.'}
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+            <span>
+              {filter === 'approval'
+                ? 'Nothing is waiting for your approval.'
+                : filter === 'active'
+                  ? 'No tasks are queued or running right now.'
+                  : 'No tasks here yet. Assign one from the composer above.'}
+            </span>
+            {filter !== 'all' && tasks.length > 0 && (
+              <Button size="sm" variant="outline" onClick={() => setFilter('all')}>
+                Show all tasks
+              </Button>
+            )}
           </div>
         )}
         <div className="flex max-h-[62svh] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-0.5">
@@ -104,7 +121,7 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 <span className="status-dot mt-1.5 !h-2 !w-2" style={{ background: departmentColor(t.dept) }} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8rem] leading-snug font-medium text-foreground">{t.title}</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
+                  <span className="tabular mt-1 block text-xs text-muted-foreground">
                     {agentName(agents, t.agent)} · {providerModel(t).label} · {taskSourceLabel(t.source)}
                     {t.projectId ? ` · ${projectName(t.projectId)}` : ''}
                     {t.team ? ' · team' : ''} · {timeAgo(t.createdAt, now)}
@@ -231,7 +248,12 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                   Showing the last {LOG_LIMIT} of {selected.logs.length} entries.
                 </div>
               )}
-              <div className="max-h-[45svh] overflow-y-auto overscroll-contain pr-1">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Run log entries"
+                className="max-h-[45svh] overflow-y-auto overscroll-contain pr-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
                 {logs.map((l, i) => (
                   <div key={i} className={`log-line log-${l.kind}`}>
                     <span className="log-agent">{l.agentId ? agentName(agents, l.agentId) : 'Office'}</span>

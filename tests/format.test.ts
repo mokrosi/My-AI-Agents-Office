@@ -3,6 +3,9 @@ import {
   agentDisplayName,
   approvalActionLabel,
   approvalOutcomeNote,
+  filterTasks,
+  initials,
+  statusBadgeVariant,
   statusLabel,
   taskSourceLabel,
 } from '../src/format.ts';
@@ -36,5 +39,28 @@ describe('task presentation helpers', () => {
   it('keeps agent display names readable', () => {
     expect(agentDisplayName('TECH LEAD')).toBe('Tech Lead');
     expect(agentDisplayName('QA LEAD')).toBe('QA Lead');
+    expect(initials('TECH LEAD')).toBe('TL');
+  });
+
+  it('filters tasks by all, active, and approval status', () => {
+    const sample = [
+      { id: '1', status: 'queued' },
+      { id: '2', status: 'running' },
+      { id: '3', status: 'scheduled' },
+      { id: '4', status: 'waiting_approval' },
+      { id: '5', status: 'done' },
+      { id: '6', status: 'failed' },
+    ];
+    expect(filterTasks(sample, 'all').map((t) => t.id)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(filterTasks(sample, 'active').map((t) => t.id)).toEqual(['1', '2', '3']);
+    expect(filterTasks(sample, 'approval').map((t) => t.id)).toEqual(['4']);
+  });
+
+  it('maps status badge variants consistently', () => {
+    expect(statusBadgeVariant('running')).toBe('success-light');
+    expect(statusBadgeVariant('waiting_approval')).toBe('warning-light');
+    expect(statusBadgeVariant('failed')).toBe('destructive-light');
+    expect(statusBadgeVariant('queued')).toBe('info-light');
+    expect(statusBadgeVariant('idle')).toBe('outline');
   });
 });

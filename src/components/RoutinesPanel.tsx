@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Agent, DepartmentId, OfficeState, Routine, RoutineWhen } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentLabel, DEPARTMENTS } from '../departments.ts';
@@ -14,6 +14,8 @@ import { Textarea } from './ui/textarea.tsx';
 interface Props {
   state: OfficeState;
 }
+
+const NEXT_RUN_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
 function describe(when: RoutineWhen): string {
   switch (when.kind) {
@@ -33,7 +35,9 @@ function describe(when: RoutineWhen): string {
 export default function RoutinesPanel({ state }: Props) {
   const { routines, routineState, agentStatus, now } = state;
   const agents: Agent[] = state.roster.agents;
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<'title' | 'text' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
@@ -43,14 +47,16 @@ export default function RoutinesPanel({ state }: Props) {
   const [kind, setKind] = useState<RoutineWhen['kind']>('weekly');
   const [at, setAt] = useState('09:00');
   const [confirmDelete, setConfirmDelete] = useState<Routine | null>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
 
   const act = async (id: string, action: 'run' | 'toggle'): Promise<void> => {
     setBusy(`${id}:${action}`);
-    setError(null);
+    setActionError(null);
     try {
       await post(`/api/routines/${encodeURIComponent(id)}/${action}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setActionError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -58,25 +64,39 @@ export default function RoutinesPanel({ state }: Props) {
 
   const remove = async (r: Routine): Promise<void> => {
     setBusy(`${r.id}:remove`);
-    setError(null);
+    setActionError(null);
     try {
       await post('/api/routines', { routines: routines.filter((x) => x.id !== r.id) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setActionError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
   };
 
   const add = async (): Promise<void> => {
-    if (!title.trim() || !text.trim()) return;
+    if (busy === 'add') return;
+    if (!title.trim()) {
+      setFormError('Enter a routine title under 90 characters.');
+      setInvalidField('title');
+      titleRef.current?.focus();
+      return;
+    }
+    if (!text.trim()) {
+      setFormError('Describe what the routine should do.');
+      setInvalidField('text');
+      textRef.current?.focus();
+      return;
+    }
     const id = title
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 32);
     if (!id || routines.some((r) => r.id === id)) {
-      setError('A routine with a similar title already exists — change the title.');
+      setFormError('A routine with a similar title already exists — change the title.');
+      setInvalidField('title');
+      titleRef.current?.focus();
       return;
     }
     const when: RoutineWhen =
@@ -99,14 +119,15 @@ export default function RoutinesPanel({ state }: Props) {
       needsOk: true,
     };
     setBusy('add');
-    setError(null);
+    setFormError(null);
+    setInvalidField(null);
     try {
       await post('/api/routines', { routines: [...routines, next] });
       setTitle('');
       setText('');
       setShowForm(false);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setFormError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
@@ -122,7 +143,11 @@ export default function RoutinesPanel({ state }: Props) {
         <Button
           variant={showForm ? 'outline' : 'default'}
           size="sm"
-          onClick={() => setShowForm((v) => !v)}
+          onClick={() => {
+            setShowForm((v) => !v);
+            setFormError(null);
+            setInvalidField(null);
+          }}
           aria-expanded={showForm}
           aria-controls="routine-form"
           className="gap-1.5"
@@ -132,67 +157,118 @@ export default function RoutinesPanel({ state }: Props) {
         </Button>
       </div>
 
-      {error && (
-        <Alert variant="destructive" id="routine-form-error">
-          <AlertDescription>{error}</AlertDescription>
+      {actionError && (
+        <Alert variant="destructive">
+          <AlertDescription>{actionError}</AlertDescription>
         </Alert>
       )}
 
       {showForm && (
-        <div id="routine-form" className="flex flex-col gap-2.5 rounded-xl border border-border/80 bg-white/[0.02] p-3.5">
-          <Input
-            placeholder="Title (under 90 characters)"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            className="h-9 bg-black/20"
-            aria-label="Routine title"
-            maxLength={90}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? 'routine-form-error' : undefined}
-          />
-          <Textarea placeholder="What the agent should do" rows={3} value={text} onChange={(e) => setText(e.target.value)} className="bg-black/20" aria-label="Routine instructions" />
-          <div className="flex flex-wrap items-end gap-2.5">
-            <select
-              className="select-field w-[8.75rem]"
-              value={dept}
+        <form
+          id="routine-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+          noValidate
+          className="flex flex-col gap-3 rounded-xl border border-border/80 bg-white/[0.02] p-3.5"
+        >
+          {formError && (
+            <Alert variant="destructive" id="routine-form-error">
+              <AlertDescription>{formError}</AlertDescription>
+            </Alert>
+          )}
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Title</span>
+            <Input
+              ref={titleRef}
+              placeholder="Weekly dependency audit"
+              value={title}
               onChange={(e) => {
-                setDept(e.target.value as DepartmentId);
-                setAgentId('');
+                setTitle(e.target.value);
+                if (invalidField === 'title' && e.target.value.trim()) {
+                  setInvalidField(null);
+                  setFormError(null);
+                }
               }}
-              aria-label="Pod"
-            >
-              {DEPARTMENTS.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
-            <select className="select-field w-[11.5rem]" value={agentId} onChange={(e) => setAgentId(e.target.value)} aria-label="Seat">
-              <option value="">Lead (auto)</option>
-              {agents
-                .filter((a) => a.department === dept)
-                .map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {agentDisplayName(a.name)}
+              maxLength={90}
+              aria-invalid={invalidField === 'title'}
+              aria-describedby={invalidField === 'title' && formError ? 'routine-form-error' : undefined}
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Instructions</span>
+            <Textarea
+              ref={textRef}
+              placeholder="Check outdated dependencies and prepare a focused patch branch."
+              rows={3}
+              value={text}
+              onChange={(e) => {
+                setText(e.target.value);
+                if (invalidField === 'text' && e.target.value.trim()) {
+                  setInvalidField(null);
+                  setFormError(null);
+                }
+              }}
+              aria-invalid={invalidField === 'text'}
+              aria-describedby={invalidField === 'text' && formError ? 'routine-form-error' : undefined}
+            />
+          </label>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Pod</span>
+              <select
+                className="select-field"
+                value={dept}
+                onChange={(e) => {
+                  setDept(e.target.value as DepartmentId);
+                  setAgentId('');
+                }}
+              >
+                {DEPARTMENTS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
                   </option>
                 ))}
-            </select>
-            <select className="select-field w-[13rem]" value={kind} onChange={(e) => setKind(e.target.value as RoutineWhen['kind'])} aria-label="Schedule">
-              <option value="daily">Daily</option>
-              <option value="weekdays">Weekdays</option>
-              <option value="weekly">Weekly · Monday</option>
-              <option value="hourly">Hourly · 09–17 weekdays</option>
-              <option value="minutes">Every 30 minutes</option>
-            </select>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Seat</span>
+              <select className="select-field" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+                <option value="">Lead (auto)</option>
+                {agents
+                  .filter((a) => a.department === dept)
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {agentDisplayName(a.name)}
+                    </option>
+                  ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Schedule</span>
+              <select className="select-field" value={kind} onChange={(e) => setKind(e.target.value as RoutineWhen['kind'])}>
+                <option value="daily">Daily</option>
+                <option value="weekdays">Weekdays</option>
+                <option value="weekly">Weekly · Monday</option>
+                <option value="hourly">Hourly · 09–17 weekdays</option>
+                <option value="minutes">Every 30 minutes</option>
+              </select>
+            </label>
             {(kind === 'daily' || kind === 'weekdays' || kind === 'weekly') && (
-              <Input type="time" value={at} onChange={(e) => setAt(e.target.value)} className="h-9 w-[8rem] bg-input/30 font-mono text-base sm:h-8 sm:w-[7rem] sm:text-xs" aria-label="Time" />
+              <label className="flex flex-col gap-1">
+                <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Time</span>
+                <Input type="time" value={at} onChange={(e) => setAt(e.target.value)} className="font-mono text-base md:text-xs" />
+              </label>
             )}
-            <Button size="sm" className="h-8 gap-1.5" disabled={busy === 'add' || !title.trim() || !text.trim()} onClick={() => void add()}>
+          </div>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm" className="h-8 gap-1.5" disabled={busy === 'add'}>
               <Icon name="plus" size={13} />
-              Add routine
+              {busy === 'add' ? 'Adding…' : 'Add routine'}
             </Button>
           </div>
-        </div>
+        </form>
       )}
 
       {routines.length === 0 && (
@@ -222,8 +298,10 @@ export default function RoutinesPanel({ state }: Props) {
                       Running
                     </Badge>
                   )}
-                  {st?.lastRun !== undefined && <span className="text-xs text-muted-foreground">last run {timeAgo(st.lastRun, now)}</span>}
-                  {st?.nextRun !== undefined && !r.paused && <span className="text-xs text-muted-foreground">next {new Date(st.nextRun).toLocaleString()}</span>}
+                  {st?.lastRun !== undefined && <span className="tabular text-xs text-muted-foreground">last run {timeAgo(st.lastRun, now)}</span>}
+                  {st?.nextRun !== undefined && !r.paused && (
+                    <span className="tabular text-xs text-muted-foreground">next {NEXT_RUN_FORMAT.format(new Date(st.nextRun))}</span>
+                  )}
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   {describe(r.when)} · {departmentLabel(r.dept)} / {agentDisplayName(agents.find((a) => a.id === r.agent)?.name ?? r.agent)} ·{' '}

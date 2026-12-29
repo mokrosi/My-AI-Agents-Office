@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { OfficeConfig, Project } from '../../shared/types.ts';
 import { del, post } from '../api.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
@@ -17,11 +17,28 @@ export default function ProjectsPanel({ config }: Props) {
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [invalidField, setInvalidField] = useState<'name' | 'path' | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<Project | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const pathRef = useRef<HTMLInputElement>(null);
 
   const add = async (): Promise<void> => {
+    if (busy) return;
+    if (!name.trim()) {
+      setError('Enter a short project name.');
+      setInvalidField('name');
+      nameRef.current?.focus();
+      return;
+    }
+    if (!path.trim()) {
+      setError('Enter an absolute or office-relative git repository path.');
+      setInvalidField('path');
+      pathRef.current?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
+    setInvalidField(null);
     try {
       await post('/api/projects', { name: name.trim(), path: path.trim() });
       setName('');
@@ -36,6 +53,7 @@ export default function ProjectsPanel({ config }: Props) {
   const remove = async (id: string): Promise<void> => {
     setBusy(true);
     setError(null);
+    setInvalidField(null);
     try {
       await del(`/api/projects/${encodeURIComponent(id)}`);
     } catch (e) {
@@ -52,31 +70,65 @@ export default function ProjectsPanel({ config }: Props) {
           <h2 className="text-base font-semibold tracking-tight text-foreground">Projects</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Git repositories the agents may work on · saved to office.config.local.json.</p>
         </div>
-        <Badge variant="outline" radius="full" size="lg">
+        <Badge variant="outline" radius="full" size="lg" className="tabular">
           {config.projects.length} project{config.projects.length === 1 ? '' : 's'}
         </Badge>
       </div>
       {error && (
-        <Alert variant="destructive">
+        <Alert variant="destructive" id="projects-error">
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <div className="rounded-xl border border-border/80 bg-white/[0.02] p-3.5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+        noValidate
+        className="rounded-xl border border-border/80 bg-white/[0.02] p-3.5"
+      >
         <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_auto] md:items-end">
           <label className="flex flex-col gap-1">
             <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Name</span>
-            <Input placeholder="my-app" value={name} onChange={(e) => setName(e.target.value)} className="h-9 bg-black/20" />
+            <Input
+              ref={nameRef}
+              placeholder="my-app"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                if (invalidField === 'name' && e.target.value.trim()) {
+                  setInvalidField(null);
+                  setError(null);
+                }
+              }}
+              aria-invalid={invalidField === 'name'}
+              aria-describedby={invalidField === 'name' && error ? 'projects-error' : undefined}
+            />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Repository path</span>
-            <Input placeholder="Absolute, or relative to the office" value={path} onChange={(e) => setPath(e.target.value)} className="h-9 bg-black/20 font-mono text-base sm:text-[0.75rem]" />
+            <Input
+              ref={pathRef}
+              placeholder="/path/to/repo"
+              value={path}
+              onChange={(e) => {
+                setPath(e.target.value);
+                if (invalidField === 'path' && e.target.value.trim()) {
+                  setInvalidField(null);
+                  setError(null);
+                }
+              }}
+              aria-invalid={invalidField === 'path'}
+              aria-describedby={invalidField === 'path' && error ? 'projects-error' : undefined}
+              className="font-mono text-base md:text-xs"
+            />
           </label>
-          <Button disabled={busy || !name.trim() || !path.trim()} onClick={() => void add()} className="h-9 gap-2">
+          <Button type="submit" disabled={busy} className="h-9 gap-2 md:h-8">
             <Icon name="plus" size={14} />
-            Add project
+            {busy ? 'Adding…' : 'Add project'}
           </Button>
         </div>
-      </div>
+      </form>
       {config.projects.length === 0 && (
         <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No projects yet. Add the first git repository above.</div>
       )}
@@ -125,9 +177,8 @@ export default function ProjectsPanel({ config }: Props) {
           void remove(project.id);
         }}
       />
-      <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-[0.76rem] leading-relaxed text-muted-foreground">
-        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-xs">cwd</code> set to the chosen project and Claude Code’s tool allowlist (read/edit files, run tests, git commits on a
-        branch). Push and pull requests happen only after you approve them.
+      <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-xs">cwd</code> set to the chosen project using each seat’s local CLI (Claude Code allowlist, Codex workspace-write sandbox, or print-mode edits without push/PR/merge permissions). Push and pull requests happen only after you approve them.
       </div>
     </div>
   );
