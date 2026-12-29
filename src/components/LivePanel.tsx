@@ -26,7 +26,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
         <Alert variant="warning">
           <AlertTitle>Terminal hooks are not installed</AlertTitle>
           <AlertDescription className="mt-1 block">
-            Run <code className="rounded bg-black/30 px-1 py-0.5 text-[0.7rem]">npm run hooks:install</code> and restart your Claude Code sessions to see them here. Office-launched runs appear either way.
+            Run <code className="rounded bg-black/30 px-1 py-0.5 text-xs">npm run hooks:install</code> and restart your Claude Code sessions to see them here. Office-launched runs appear either way.
           </AlertDescription>
         </Alert>
       )}
@@ -41,7 +41,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[0.85rem] font-medium text-foreground">{s.project}</div>
-                <div className="mt-0.5 text-[0.7rem] text-muted-foreground">
+                <div className="mt-0.5 text-xs text-muted-foreground">
                   {s.source === 'office' ? 'office run' : 'terminal session'}
                   {s.model ? ` · ${s.model}` : ''} · {timeAgo(s.updatedAt, now)}
                 </div>
@@ -53,7 +53,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
             </div>
             {s.lastPrompt && <p className="border-l-2 border-primary/40 pl-2.5 text-[0.78rem] leading-relaxed text-foreground/85 italic">“{s.lastPrompt}”</p>}
             {s.currentTool && (
-              <div className="text-[0.74rem] text-info-foreground">
+              <div className="text-xs text-info-foreground">
                 Using <span className="font-mono">{s.currentTool}</span>…
               </div>
             )}
@@ -69,7 +69,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
                   ))}
               </div>
             )}
-            <div className="truncate font-mono text-[0.66rem] text-muted-foreground/80" title={s.cwd}>
+            <div className="truncate font-mono text-xs text-muted-foreground/80" title={s.cwd}>
               {s.cwd}
             </div>
           </article>

@@ -28,7 +28,7 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
         const members = agents.filter((a) => a.department === dept.id);
         return (
           <section key={dept.id} aria-label={`${departmentLabel(dept.id)} pod`}>
-            <h3 className="mb-2.5 flex items-center gap-2 text-[0.7rem] font-semibold tracking-[0.12em] uppercase" style={{ color: dept.color }}>
+            <h3 className="mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-[0.12em] uppercase" style={{ color: dept.color }}>
               <span className="status-dot !h-2 !w-2" style={{ background: dept.color, boxShadow: `0 0 8px ${dept.color}` }} />
               {departmentLabel(dept.id)}
               <span className="font-medium tracking-normal text-muted-foreground normal-case">· {members.length} seats</span>
@@ -46,20 +46,20 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                     onClick={() => onSelect(a.id)}
                   >
                     <div className="flex items-start gap-2.5">
-                      <span className="avatar-badge !size-9 !text-[0.72rem]" style={{ background: departmentColor(a.department) }} aria-hidden>
+                      <span className="avatar-badge !size-9 !text-xs" style={{ background: departmentColor(a.department) }} aria-hidden>
                         {initials(a.name)}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[0.82rem] font-medium text-foreground">{agentDisplayName(a.name)}</span>
                           {a.lead && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-warning/25 bg-warning/10 px-1.5 py-px text-[0.6rem] font-semibold text-warning-foreground">
+                            <span className="inline-flex items-center gap-1 rounded-full border border-warning/25 bg-warning/10 px-1.5 py-px text-xs font-semibold text-warning-foreground">
                               <Icon name="crown" size={10} />
                               Lead
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 text-[0.72rem] text-muted-foreground">{a.role}</div>
+                        <div className="mt-0.5 text-xs text-muted-foreground">{a.role}</div>
                       </div>
                       <Badge variant={statusBadgeVariant(status)} size="sm" radius="full" className="shrink-0">
                         <span className="status-dot !h-1.5 !w-1.5" data-status={status} />
@@ -67,7 +67,7 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                       </Badge>
                     </div>
                     <p className="mt-2 text-[0.76rem] leading-relaxed text-foreground/80">{a.does}</p>
-                    {st?.activity && <div className="mt-1.5 truncate text-[0.7rem] text-muted-foreground">{st.activity}</div>}
+                    {st?.activity && <div className="mt-1.5 truncate text-xs text-muted-foreground">{st.activity}</div>}
                   </button>
                 );
               })}

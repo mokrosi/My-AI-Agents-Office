@@ -35,6 +35,7 @@ import {
 import { TooltipProvider } from './components/ui/tooltip.tsx';
 import { DEPARTMENTS, departmentColor, departmentLabel } from './departments.ts';
 import { agentDisplayName, statusLabel } from './format.ts';
+import { useNow } from './useNow.ts';
 
 type Tab = 'office' | 'tasks' | 'team' | 'live' | 'routines' | 'skills' | 'brain' | 'projects';
 
@@ -51,7 +52,7 @@ const TABS: { id: Tab; label: string; icon: IconName; title: string; description
     label: 'Tasks',
     icon: 'tasks',
     title: 'Tasks',
-    description: 'Assign work, follow run logs and approve pushes or pull requests.',
+    description: 'Assign work, follow run logs and approve or reject completed work.',
   },
   {
     id: 'team',
@@ -121,7 +122,7 @@ function SidebarBrand({ name }: { name: string }) {
       {!collapsed && (
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.86rem] font-semibold tracking-tight text-sidebar-accent-foreground">{name}</div>
-          <div className="truncate text-[0.68rem] text-muted-foreground">Coding team HQ · 5 pods</div>
+          <div className="truncate text-xs text-muted-foreground">Coding team HQ · 5 pods</div>
         </div>
       )}
     </div>
@@ -131,13 +132,13 @@ function SidebarBrand({ name }: { name: string }) {
 function SidebarStatus({ state, connected }: { state: OfficeState | null; connected: boolean }) {
   const { state: sidebarState, isMobile, toggleSidebar } = useSidebar();
   if (sidebarState === 'collapsed' && !isMobile) return null;
-  const row = 'flex items-center justify-between gap-2 text-[0.72rem]';
+  const row = 'flex items-center justify-between gap-2 text-xs';
   return (
     <div className="flex flex-col gap-2">
     <div className="rounded-xl border border-sidebar-border bg-white/[0.025] p-2.5">
       <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-[0.65rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">System</span>
-        <span className="inline-flex items-center gap-1.5 text-[0.68rem] text-sidebar-foreground">
+        <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">System</span>
+        <span className="inline-flex items-center gap-1.5 text-xs text-sidebar-foreground">
           <span className="status-dot" data-status={connected ? 'working' : 'error'} />
           {connected ? 'Live' : 'Reconnecting'}
         </span>
@@ -145,7 +146,7 @@ function SidebarStatus({ state, connected }: { state: OfficeState | null; connec
       <div className="flex flex-col gap-1 text-muted-foreground">
         <div className={row}>
           <span>Model</span>
-          <span className="font-mono text-[0.7rem] text-sidebar-foreground">{state?.config.model ?? '—'}</span>
+          <span className="font-mono text-xs text-sidebar-foreground">{state?.config.model ?? '—'}</span>
         </div>
         <div className={row}>
           <span>Terminal hooks</span>
@@ -162,7 +163,7 @@ function SidebarStatus({ state, connected }: { state: OfficeState | null; connec
     <button
       type="button"
       onClick={toggleSidebar}
-      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[0.72rem] text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
+      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring focus-visible:outline-none"
       title="Collapse sidebar (Ctrl/⌘ B)"
     >
       <span aria-hidden className="inline-block rotate-180">
@@ -214,7 +215,7 @@ function FloorGuide({
                 <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(dept.id), boxShadow: `0 0 8px ${departmentColor(dept.id)}` }} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8rem] font-medium text-foreground">{departmentLabel(dept.id)}</span>
-                  <span className="block text-[0.68rem] text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {members.length} seats · {lead ? agentDisplayName(lead.name) : 'empty'}
                   </span>
                 </span>
@@ -223,7 +224,7 @@ function FloorGuide({
                     {active} active
                   </Badge>
                 ) : (
-                  <span className="text-[0.68rem] text-muted-foreground">idle</span>
+                  <span className="text-xs text-muted-foreground">idle</span>
                 )}
               </button>
             </li>
@@ -234,14 +235,14 @@ function FloorGuide({
         <Alert variant="warning">
           <AlertTitle>{pendingApprovals} awaiting your approval</AlertTitle>
           <AlertDescription className="mt-1 block">
-            <span className="text-muted-foreground">Agent work is ready to push. Review it before anything leaves the office.</span>
+            <span className="text-muted-foreground">Agent work is waiting for your review. Nothing is pushed or opened until you approve it.</span>
             <Button size="sm" variant="outline" className="mt-2 w-full" onClick={onOpenApprovals}>
               Review approvals
             </Button>
           </AlertDescription>
         </Alert>
       )}
-      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5 text-[0.7rem] leading-relaxed text-muted-foreground">
+      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
         Clawd colors follow the pod. Gold crowns mark pod leads. Rings and monitor glow show live status.
       </div>
     </aside>
@@ -276,12 +277,15 @@ export default function App() {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('seat'));
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [composerKey, setComposerKey] = useState(0);
+  const now = useNow();
 
   useEffect(() => {
     const onHash = (): void => setTab(tabFromHash());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+
 
   useEffect(() => {
     let closed = false;
@@ -329,7 +333,9 @@ export default function App() {
   const selectTab = useCallback((next: Tab) => {
     setTab(next);
     if (window.location.hash !== `#${next}`) window.history.replaceState(null, '', `#${next}`);
-    document.getElementById('office-main')?.scrollTo({ top: 0 });
+    const main = document.getElementById('office-main');
+    main?.scrollTo({ top: 0 });
+    window.requestAnimationFrame(() => main?.focus({ preventScroll: true }));
   }, []);
 
   const openTask = useCallback(
@@ -354,6 +360,11 @@ export default function App() {
   const agents = state?.roster.agents ?? [];
   const statuses = state?.agentStatus ?? {};
 
+  useEffect(() => {
+    const base = state?.config.name ?? 'Coding Agents Office';
+    document.title = `${currentTab.title} · ${base}`;
+  }, [currentTab.title, state?.config.name]);
+
   return (
     <TooltipProvider>
       <SidebarProvider
@@ -368,9 +379,9 @@ export default function App() {
           <SidebarHeader className="px-3 pt-3 pb-1">
             <SidebarBrand name={state?.config.name ?? 'Coding Agents Office'} />
           </SidebarHeader>
-          <SidebarContent>
+          <SidebarContent className="overscroll-contain">
             <SidebarGroup className="px-2.5 pt-2">
-              <SidebarGroupLabel className="px-2 text-[0.65rem] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+              <SidebarGroupLabel className="px-2 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase">
                 Workspace
               </SidebarGroupLabel>
               <SidebarGroupContent>
@@ -382,6 +393,7 @@ export default function App() {
                       <SidebarMenuItem key={t.id}>
                         <SidebarMenuButton
                           isActive={tab === t.id}
+                          aria-current={tab === t.id ? 'page' : undefined}
                           tooltip={t.label}
                           onClick={() => selectTab(t.id)}
                           className="nav-item h-9 gap-2.5 rounded-lg px-2.5 text-[0.82rem]"
@@ -389,9 +401,12 @@ export default function App() {
                           <Icon name={t.icon} size={16} />
                           <span className="flex-1">{t.label}</span>
                           {count > 0 && (
-                            <span className="nav-count" data-tone={tone} aria-label={`${count} ${t.id === 'tasks' ? 'awaiting approval' : 'active sessions'}`}>
-                              {count}
-                            </span>
+                            <>
+                              <span className="nav-count" data-tone={tone} aria-hidden="true">
+                                {count}
+                              </span>
+                              <span className="sr-only">{count} {t.id === 'tasks' ? 'awaiting approval' : 'active sessions'}</span>
+                            </>
                           )}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
@@ -410,18 +425,18 @@ export default function App() {
           <header className="app-header z-20 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
             <SidebarTrigger className="-ml-1 text-muted-foreground" aria-label="Toggle navigation" />
             <div className="min-w-0 flex-1">
-              <h1 className="truncate text-[0.95rem] font-semibold tracking-tight text-foreground">{currentTab.title}</h1>
+              <h1 className="truncate text-lg font-semibold tracking-tight text-foreground">{currentTab.title}</h1>
               <p className="hidden truncate text-xs text-muted-foreground sm:block">{currentTab.description}</p>
             </div>
             {state && (
               <div className="flex flex-wrap items-center justify-end gap-1.5">
                 {pendingApprovals > 0 && (
-                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-[0.72rem] text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
+                  <Button size="sm" variant="outline" className="h-7 border-warning/35 bg-warning/10 text-xs text-warning-foreground hover:bg-warning/15" onClick={() => selectTab('tasks')}>
                     <Icon name="alert" size={13} />
                     {pendingApprovals} approval{pendingApprovals === 1 ? '' : 's'}
                   </Button>
                 )}
-                <Badge variant="outline" radius="full" size="lg" className="font-mono text-[0.68rem] text-muted-foreground">
+                <Badge variant="outline" radius="full" size="lg" className="font-mono text-xs text-muted-foreground">
                   {state.config.model}
                 </Badge>
                 <Badge variant={state.hooksInstalled ? 'success-light' : 'warning-light'} radius="full" size="lg" title="Claude Code terminal hooks (npm run hooks:install)">
@@ -436,7 +451,7 @@ export default function App() {
             )}
           </header>
 
-          <main id="office-main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 outline-none sm:px-6 sm:py-5">
+          <main id="office-main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 outline-none sm:px-6 sm:py-5">
             <div className="mx-auto flex w-full max-w-[1560px] flex-col gap-4">
               {loadError && !state && (
                 <Alert variant="destructive">
@@ -531,9 +546,10 @@ export default function App() {
                       <TaskBoard
                         tasks={state.tasks}
                         agents={state.roster.agents}
+                        config={state.config}
                         selectedId={selectedTaskId}
                         onSelect={setSelectedTaskId}
-                        now={Date.now()}
+                        now={now}
                       />
                     </>
                   )}
@@ -551,7 +567,7 @@ export default function App() {
                     />
                   )}
 
-                  {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={Date.now()} />}
+                  {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={now} />}
 
                   {tab === 'routines' && <RoutinesPanel state={state} />}
 

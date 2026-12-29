@@ -3,6 +3,7 @@ import type { BrainSummary } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
+import { Button } from './ui/button.tsx';
 
 interface Props {
   brain: BrainSummary;
@@ -12,27 +13,45 @@ export default function BrainPanel({ brain }: Props) {
   const [selected, setSelected] = useState<string | null>(brain.notes[0]?.id ?? null);
   const [text, setText] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!selected || !brain.notes.some((n) => n.id === selected)) {
+      setSelected(brain.notes[0]?.id ?? null);
+    }
+  }, [brain.notes, selected]);
 
   useEffect(() => {
     if (!selected) {
       setText('');
+      setError(null);
+      setLoading(false);
       return;
     }
     let cancelled = false;
+    setText('');
+    setError(null);
+    setLoading(true);
     api<{ id: string; text: string }>(`/api/brain/note?id=${encodeURIComponent(selected)}`)
       .then((r) => {
         if (!cancelled) {
           setText(r.text);
           setError(null);
+          setLoading(false);
         }
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) {
+          setText('');
+          setError(e instanceof Error ? e.message : String(e));
+          setLoading(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [selected]);
+  }, [selected, attempt]);
 
   const note = brain.notes.find((n) => n.id === selected);
   return (
@@ -53,12 +72,12 @@ export default function BrainPanel({ brain }: Props) {
         </Alert>
       )}
       <div className="grid gap-4 lg:grid-cols-[minmax(280px,340px)_minmax(0,1fr)]">
-        <div className="flex max-h-[70svh] flex-col gap-2 overflow-y-auto pr-1">
+        <div className="flex max-h-[70svh] flex-col gap-2 overflow-y-auto overscroll-contain pr-1">
           {brain.notes.map((n) => (
             <button key={n.id} type="button" className="pick-card" data-selected={selected === n.id} onClick={() => setSelected(n.id)}>
               <strong className="block text-[0.82rem] font-medium text-foreground">{n.title}</strong>
-              <div className="mt-0.5 font-mono text-[0.66rem] text-muted-foreground">{n.id}</div>
-              <div className="mt-1.5 text-[0.74rem] leading-relaxed text-muted-foreground">{n.excerpt}</div>
+              <div className="mt-0.5 font-mono text-xs text-muted-foreground">{n.id}</div>
+              <div className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{n.excerpt}</div>
               {n.links.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {n.links.map((l) => (
@@ -75,11 +94,23 @@ export default function BrainPanel({ brain }: Props) {
         <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4">
           {error && (
             <Alert variant="destructive" className="mb-3">
-              <AlertDescription>{error}</AlertDescription>
+              <AlertTitle>Could not load note</AlertTitle>
+              <AlertDescription className="mt-1 flex flex-wrap items-center gap-2">
+                <span>{error}</span>
+                <Button size="sm" variant="outline" onClick={() => setAttempt((a) => a + 1)}>
+                  Retry
+                </Button>
+              </AlertDescription>
             </Alert>
           )}
-          {note && <div className="mb-2 font-mono text-[0.66rem] text-muted-foreground">{note.path}</div>}
-          {note ? <pre className="markdown">{text}</pre> : <div className="text-sm text-muted-foreground">Select a note to read it.</div>}
+          {note && <div className="mb-2 font-mono text-xs text-muted-foreground">{note.path}</div>}
+          {loading && (
+            <div className="text-sm text-muted-foreground" role="status">
+              Loading note…
+            </div>
+          )}
+          {!loading && !error && note && <pre className="markdown">{text}</pre>}
+          {!loading && !error && !note && <div className="text-sm text-muted-foreground">Select a note to read it.</div>}
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import type { OfficeConfig } from '../../shared/types.ts';
+import type { OfficeConfig, Project } from '../../shared/types.ts';
 import { del, post } from '../api.ts';
+import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
@@ -16,6 +17,7 @@ export default function ProjectsPanel({ config }: Props) {
   const [path, setPath] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmRemove, setConfirmRemove] = useState<Project | null>(null);
 
   const add = async (): Promise<void> => {
     setBusy(true);
@@ -62,12 +64,12 @@ export default function ProjectsPanel({ config }: Props) {
       <div className="rounded-xl border border-border/80 bg-white/[0.02] p-3.5">
         <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_auto] md:items-end">
           <label className="flex flex-col gap-1">
-            <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Name</span>
+            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Name</span>
             <Input placeholder="my-app" value={name} onChange={(e) => setName(e.target.value)} className="h-9 bg-black/20" />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">Repository path</span>
-            <Input placeholder="Absolute, or relative to the office" value={path} onChange={(e) => setPath(e.target.value)} className="h-9 bg-black/20 font-mono text-[0.75rem]" />
+            <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Repository path</span>
+            <Input placeholder="Absolute, or relative to the office" value={path} onChange={(e) => setPath(e.target.value)} className="h-9 bg-black/20 font-mono text-base sm:text-[0.75rem]" />
           </label>
           <Button disabled={busy || !name.trim() || !path.trim()} onClick={() => void add()} className="h-9 gap-2">
             <Icon name="plus" size={14} />
@@ -90,18 +92,41 @@ export default function ProjectsPanel({ config }: Props) {
                   <strong className="text-[0.85rem] font-medium text-foreground">{p.name}</strong>
                   <span className="chip">id: {p.id}</span>
                 </div>
-                <div className="mt-1 font-mono text-[0.7rem] break-all text-muted-foreground">{p.path}</div>
+                <div className="mt-1 font-mono text-xs break-all text-muted-foreground">{p.path}</div>
               </div>
             </div>
-            <Button variant="destructive" size="sm" disabled={busy} onClick={() => void remove(p.id)} className="gap-1.5">
+            <Button variant="destructive" size="sm" disabled={busy} onClick={() => setConfirmRemove(p)} className="gap-1.5">
               <Icon name="trash" size={13} />
               Remove
             </Button>
           </div>
         ))}
       </div>
+
+      <ConfirmDialog
+        open={confirmRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !busy) setConfirmRemove(null);
+        }}
+        title={confirmRemove ? `Remove “${confirmRemove.name}”?` : ''}
+        description={
+          confirmRemove
+            ? `Tasks will no longer be able to run in ${confirmRemove.path}. This updates office.config.local.json and cannot be undone.`
+            : ''
+        }
+        confirmLabel="Remove project"
+        cancelLabel="Keep project"
+        destructive
+        busy={busy}
+        onConfirm={() => {
+          if (!confirmRemove) return;
+          const project = confirmRemove;
+          setConfirmRemove(null);
+          void remove(project.id);
+        }}
+      />
       <div className="rounded-xl border border-dashed border-border/80 px-3.5 py-3 text-[0.76rem] leading-relaxed text-muted-foreground">
-        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-[0.68rem]">cwd</code> set to the chosen project and Claude Code’s tool allowlist (read/edit files, run tests, git commits on a
+        Agents run with <code className="rounded bg-black/30 px-1 py-0.5 text-xs">cwd</code> set to the chosen project and Claude Code’s tool allowlist (read/edit files, run tests, git commits on a
         branch). Push and pull requests happen only after you approve them.
       </div>
     </div>

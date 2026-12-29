@@ -391,6 +391,10 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     const clock = new THREE.Clock();
     let frame = 0;
     let disposed = false;
+    const schedule = (): void => {
+      if (disposed || document.hidden || frame) return;
+      frame = requestAnimationFrame(tick);
+    };
     const anchor = new THREE.Vector3();
     const projected = new THREE.Vector3();
     const sizeCache = new Map<Element, { w: number; h: number }>();
@@ -476,17 +480,18 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     };
 
     const tick = (): void => {
-      if (disposed) return;
-      frame = requestAnimationFrame(tick);
+      frame = 0;
+      if (disposed || document.hidden) return;
+      schedule();
       const delta = Math.min(clock.getDelta(), 0.05);
       const time = clock.elapsedTime;
       void delta;
       controls.update();
-      roomUpdate(time);
+      roomUpdate(reducedMotion ? 0 : time);
 
       const selected = selectedRef.current;
       const hovered = hoveredRef.current;
-      const animTime = reducedMotion ? time * 0.35 : time;
+      const animTime = reducedMotion ? 0 : time;
 
       for (const rt of runtimes) {
         const id = rt.seat.agent.id;
@@ -529,13 +534,24 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       renderer.render(scene, camera);
     };
 
-    tick();
+    const onVisibilityChange = (): void => {
+      if (document.hidden) {
+        if (frame) cancelAnimationFrame(frame);
+        frame = 0;
+      } else {
+        clock.start();
+        schedule();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    schedule();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
       motionQuery.removeEventListener('change', onMotionChange);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('pointermove', onPointerMove);

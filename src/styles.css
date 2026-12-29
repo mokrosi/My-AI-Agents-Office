@@ -25,7 +25,7 @@
   --destructive: #ef6b6b;
   --destructive-foreground: #ff9d9d;
   --border: #232a3a;
-  --input: #2c3447;
+  --input: #5b657c;
   --ring: #e08a63;
   --success: #3ecf8e;
   --success-foreground: #80e4b6;
@@ -137,12 +137,6 @@
     background: rgb(224 138 99 / 0.35);
     color: #fff;
   }
-  button,
-  [role='button'],
-  a {
-    -webkit-user-select: none;
-    user-select: none;
-  }
   code,
   kbd,
   pre,
@@ -217,7 +211,7 @@
   height: 1.2rem;
   padding: 0 0.35rem;
   border-radius: 999px;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -266,7 +260,7 @@
   background: rgb(255 255 255 / 0.04);
   padding: 0.14rem 0.45rem;
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   line-height: 1.35;
   color: #b9c2d6;
   white-space: nowrap;
@@ -277,14 +271,14 @@
   color: var(--destructive-foreground);
 }
 .select-field {
-  height: 2rem;
+  height: 2.25rem;
   width: 100%;
   min-width: 0;
   border-radius: var(--radius-md);
   border: 1px solid var(--input);
   background-color: rgb(12 15 23 / 0.7);
   padding: 0 1.75rem 0 0.65rem;
-  font-size: 0.8rem;
+  font-size: 1rem;
   color: var(--foreground);
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238f98ac' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
@@ -295,13 +289,15 @@
 .select-field:focus-visible {
   outline: none;
   border-color: var(--ring);
-  box-shadow: 0 0 0 3px rgb(224 138 99 / 0.25);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 .select-field:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .markdown {
+  width: 100%;
+  max-width: 72ch;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
@@ -359,7 +355,7 @@
 }
 .log-kind {
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: #7d879c;
@@ -439,13 +435,12 @@
   backdrop-filter: blur(8px);
   box-shadow: 0 6px 16px -8px rgb(0 0 0 / 0.8);
   color: #e9e3d8;
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   white-space: nowrap;
   pointer-events: none;
-  will-change: transform;
 }
 .pod-tag[data-lead='true'] {
   pointer-events: auto;
@@ -472,7 +467,7 @@
   background: rgb(10 12 19 / 0.82);
   backdrop-filter: blur(6px);
   color: #ece7dd;
-  font-size: 0.6rem;
+  font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0.005em;
@@ -481,7 +476,6 @@
   opacity: 0;
   box-shadow: 0 4px 12px -6px rgb(0 0 0 / 0.9);
   transition: opacity 130ms ease, border-color 130ms ease, background-color 130ms ease, color 130ms ease;
-  will-change: transform, opacity;
 }
 .seat-label[data-show='true'] {
   opacity: 1;
@@ -629,20 +623,36 @@
   font-variant-numeric: tabular-nums;
 }
 
+@media (min-width: 640px) {
+  .select-field {
+    height: 2rem;
+    font-size: 0.8rem;
+  }
+}
+
 @media (max-width: 900px) {
   .office-stage {
     height: 58svh;
-    min-height: 380px;
+    min-height: min(380px, 70svh);
+  }
+  body {
+    background-attachment: scroll;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  html {
     scroll-behavior: auto !important;
+  }
+  .view-enter {
+    animation: none !important;
+  }
+  .skip-link,
+  .view-enter,
+  .stage-tool-btn,
+  .pick-card,
+  .select-field,
+  .seat-label {
+    transition-duration: 0.01ms !important;
   }
 }

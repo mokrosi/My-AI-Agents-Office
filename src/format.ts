@@ -32,7 +32,7 @@ const STATUS_LABELS: Record<string, string> = {
   queued: 'Queued',
   running: 'Running',
   waiting_approval: 'Waiting for approval',
-  approved: 'Approved & pushed',
+  approved: 'Approved',
   rejected: 'Rejected',
   done: 'Done',
   failed: 'Failed',
@@ -41,6 +41,30 @@ const STATUS_LABELS: Record<string, string> = {
 
 export function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
+}
+
+const TASK_SOURCE_LABELS: Record<string, string> = {
+  user: 'You',
+  routine: 'Routine',
+  chat: 'Chat',
+  schedule: 'Scheduled',
+};
+
+export function taskSourceLabel(source: string): string {
+  return TASK_SOURCE_LABELS[source] ?? source;
+}
+
+export function approvalActionLabel(hasBranch: boolean, approval: { push: boolean; pullRequest: boolean }): string {
+  if (!hasBranch) return 'Approve & finish';
+  if (!approval.push) return 'Approve (no push)';
+  return approval.pullRequest ? 'Approve push & PR' : 'Approve push';
+}
+
+export function approvalOutcomeNote(hasBranch: boolean, approval: { push: boolean; pullRequest: boolean }): string {
+  if (!hasBranch) return 'This task has no feature branch, so approving marks it done without pushing.';
+  if (!approval.push) return 'Push is disabled in office.config.json, so approving keeps the branch local.';
+  if (!approval.pullRequest) return 'Approving pushes the branch to origin without opening a pull request.';
+  return 'Approving pushes the branch to origin and opens a pull request.';
 }
 
 export type StatusTone = 'idle' | 'info' | 'success' | 'warning' | 'error';
