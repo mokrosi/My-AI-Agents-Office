@@ -169,9 +169,9 @@ function SidebarStatus({ state, connected }: { state: OfficeState | null; connec
         <div className={row}>
           <dt>Default CLI</dt>
           <dd className="inline-flex min-w-0 items-center gap-1.5 text-sidebar-foreground">
-            {state ? <ProviderMark provider={state.config.provider} size="sm" /> : null}
+            {state?.config.provider ? <ProviderMark provider={state.config.provider} size="sm" /> : null}
             <span className="truncate">
-              {state ? `${PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · ${modelLabel(state.config.model)}` : '–'}
+              {state?.config.provider ? `${PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · ${modelLabel(state.config.model)}` : '–'}
             </span>
           </dd>
         </div>
@@ -369,7 +369,12 @@ export default function App() {
     return () => {
       closed = true;
       if (retry) window.clearTimeout(retry);
-      ws?.close();
+      // Closing a socket that is still connecting logs a browser warning; close it once it opens.
+      const socket = ws;
+      if (socket?.readyState === WebSocket.CONNECTING) {
+        socket.onopen = () => socket.close();
+        socket.onmessage = socket.onclose = socket.onerror = null;
+      } else socket?.close();
     };
   }, []);
 
@@ -490,6 +495,15 @@ export default function App() {
                 </Alert>
               )}
 
+              {state && !state.providers && (
+                <Alert variant="warning">
+                  <AlertTitle>Restart the office server</AlertTitle>
+                  <AlertDescription className="mt-1 block">
+                    The running server is older than this page. Stop it with Ctrl+C, then run npm start.
+                  </AlertDescription>
+                </Alert>
+              )}
+
               {!state ? (
                 loadError ? null : <LoadingView />
               ) : (
@@ -572,7 +586,7 @@ export default function App() {
                     />
                   )}
 
-                  {tab === 'providers' && <ProvidersPanel providers={state.providers} config={state.config} />}
+                  {tab === 'providers' && state.providers && <ProvidersPanel providers={state.providers} config={state.config} />}
 
                   {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={now} />}
 
