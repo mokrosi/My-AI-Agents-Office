@@ -133,7 +133,21 @@ export function nextRun(when: RoutineWhen, from: Date = new Date()): Date | null
 export function loadRoutines(root: string): { routines: Routine[]; path: string } {
   const file = path.join(root, 'routines.json');
   const data = readJson<{ routines?: Routine[] }>(file, { routines: [] });
-  const routines = Array.isArray(data.routines) ? data.routines : [];
+  const list = Array.isArray(data.routines) ? data.routines : [];
+  // A half-edited entry must not reach the scheduler, where a missing schedule would crash the server.
+  const routines = list.filter((r) => {
+    const problems = r && typeof r === 'object' && r.when ? validateWhen(r.when, String(r.id)) : ['missing schedule'];
+    if (problems.length) {
+      console.error(`Ignoring a routine in routines.json: ${problems.join(' ')}`);
+      // The next save writes only the valid entries, so keep the original.
+      try {
+        fs.copyFileSync(file, `${file}.corrupt`);
+      } catch {
+        /* best effort */
+      }
+    }
+    return problems.length === 0;
+  });
   return { routines, path: file };
 }
 

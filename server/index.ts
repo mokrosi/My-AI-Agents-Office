@@ -28,6 +28,27 @@ const MIME: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const VITE_DEV_PORT = '5173';
+
+/**
+ * The server listens on localhost only, but any web page in the owner's browser can reach it.
+ * Reject foreign Host headers (DNS rebinding) and foreign Origins (cross-site requests and
+ * WebSockets). Local non-browser clients such as the hook script send no Origin.
+ */
+export function isTrustedRequest(req: Pick<http.IncomingMessage, 'headers' | 'socket'>): boolean {
+  const { host, origin } = req.headers;
+  try {
+    if (!host || !LOCAL_HOSTS.has(new URL(`http://${host}`).hostname)) return false;
+    if (origin === undefined) return true;
+    const from = new URL(origin);
+    const port = String(req.socket.localPort ?? '');
+    return LOCAL_HOSTS.has(from.hostname) && (from.port === port || from.port === VITE_DEV_PORT);
+  } catch {
+    return false;
+  }
+}
+
 function readOwnerRules(root: string): string {
   const dir = path.join(root, 'brain', 'Agents Office', 'feedback');
   try {
@@ -170,12 +191,18 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
   };
 
   const refreshRoutines = (): void => {
+    const previous = new Map(routines.map((r) => [r.id, r]));
+    // Throws on a half-saved file, keeping the routines already loaded.
+    JSON.parse(fs.readFileSync(path.join(root, 'routines.json'), 'utf8'));
     routines = loadRoutines(root).routines;
     for (const id of Object.keys(routineState)) {
       if (!routines.some((r) => r.id === id)) delete routineState[id];
     }
     for (const r of routines) {
-      if (!routineState[r.id]?.nextRun) scheduleNext(r);
+      // An edited or just-resumed routine must not fire at the time computed for its old self.
+      const before = previous.get(r.id);
+      const stale = before !== undefined && (before.paused !== r.paused || JSON.stringify(before.when) !== JSON.stringify(r.when));
+      if (stale || !routineState[r.id]?.nextRun) scheduleNext(r);
     }
     persistRoutineState();
   };
@@ -239,6 +266,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
       broadcast();
     },
     close: () => {
+      runner.stopAll();
       clearInterval(interval);
       if (broadcastTimer) clearTimeout(broadcastTimer);
       if (persistTimer) clearTimeout(persistTimer);
@@ -302,7 +330,13 @@ export function startServer(root: string = ROOT): http.Server {
   };
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      return sendJson(res, 400, { error: 'Bad request.' });
+    }
+    if (!isTrustedRequest(req)) return sendJson(res, 403, { error: 'Requests are only accepted from the office itself.' });
     const pathname = url.pathname;
     const method = req.method ?? 'GET';
     try {
@@ -339,6 +373,8 @@ export function startServer(root: string = ROOT): http.Server {
           ...(typeof body.at === 'number' ? { at: body.at } : {}),
           source: 'user',
           ...(body.title ? { title: String(body.title) } : {}),
+          ...(body.provider ? { provider: body.provider } : {}),
+          ...(body.model ? { model: body.model } : {}),
         });
         return sendJson(res, 201, { task });
       }
@@ -467,9 +503,11 @@ export function startServer(root: string = ROOT): http.Server {
         const list = Array.isArray(existing.agents) ? existing.agents : [];
         const idx = list.findIndex((a) => a?.id === id);
         const entry = { id, ...patch };
-        if (entry.model === '') delete (entry as Partial<Agent>).model;
-        if (idx >= 0) list[idx] = { ...list[idx], ...entry };
-        else list.push(entry);
+        const merged: Partial<Agent> = idx >= 0 ? { ...list[idx], ...entry } : entry;
+        // `model: ""` stays on disk: the roster overlay reads it as "clear the inherited model".
+        if (patch.effort === undefined && 'effort' in body) delete merged.effort;
+        if (idx >= 0) list[idx] = merged;
+        else list.push(merged);
         fs.writeFileSync(agentsFile, JSON.stringify({ ...existing, agents: list }, null, 2) + '\n', 'utf8');
         office.roster.problems.splice(0, office.roster.problems.length, ...validateRoster(office.agents));
         office.broadcast();
@@ -514,8 +552,7 @@ export function startServer(root: string = ROOT): http.Server {
 
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    if (url.pathname !== '/ws') {
+    if (!isTrustedRequest(req) || req.url?.split('?')[0] !== '/ws') {
       socket.destroy();
       return;
     }
@@ -537,6 +574,8 @@ export function startServer(root: string = ROOT): http.Server {
   });
 
   server.listen(config.port, '127.0.0.1', () => {
+    // Only after the port is ours: a second copy must not touch the first one's queue.
+    office.tasks.resume();
     console.log(`${config.name} listening on http://127.0.0.1:${config.port}`);
     console.log(`  roster: ${office.agents.length} seats · skills: ${office.skills.length} · projects: ${config.projects.length} · default ${config.provider}${config.model ? ` · ${config.model}` : ''}`);
     if (config.projects.length === 0) console.log('  no projects yet — add a git repository under the Projects tab.');
@@ -545,4 +584,14 @@ export function startServer(root: string = ROOT): http.Server {
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
-if (isMain) startServer(ROOT);
+if (isMain) {
+  const server = startServer(ROOT);
+  // Agents run in their own process groups, so Ctrl+C no longer reaches them by itself.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    process.once(signal, () => {
+      // `close()` emits asynchronously, too late before exit; emit now so agents are stopped.
+      server.emit('close');
+      process.exit(0);
+    });
+  }
+}

@@ -102,6 +102,7 @@ function newTaskId(now: number): string {
 export class TaskStore {
   private tasks: Task[] = [];
   private pumping = false;
+  private readonly approving = new Set<string>();
   private readonly now: () => number;
 
   constructor(private readonly opts: TaskStoreOptions) {
@@ -122,6 +123,12 @@ export class TaskStore {
       }
       return { ...t, logs: Array.isArray(t.logs) ? t.logs : [], sessions: Array.isArray(t.sessions) ? t.sessions : [] };
     });
+  }
+
+  /** Persists what `load` recovered and restarts tasks that were queued before a restart. */
+  resume(): void {
+    this.persist();
+    if (this.tasks.some((t) => t.status === 'queued')) void this.pump();
   }
 
   list(): Task[] {
@@ -258,6 +265,16 @@ export class TaskStore {
   }
 
   async approve(id: string): Promise<Task> {
+    if (this.approving.has(id)) throw new Error('This task is already being approved.');
+    this.approving.add(id);
+    try {
+      return await this.completeApproval(id);
+    } finally {
+      this.approving.delete(id);
+    }
+  }
+
+  private async completeApproval(id: string): Promise<Task> {
     const task = this.require(id);
     if (task.status !== 'waiting_approval') throw new Error(`Task is ${task.status}; only tasks waiting for approval can be approved.`);
     const { config } = this.opts;
@@ -280,6 +297,14 @@ export class TaskStore {
       return task;
     }
     const cwd = resolveProjectPath(config, project);
+    const head = git(cwd, ['rev-parse', `refs/heads/${task.branch}`]);
+    if (task.approval?.sha && head !== task.approval.sha) {
+      // The owner approved what they reviewed, not whatever landed on the branch since.
+      task.approval = { ...task.approval, ...(head ? { sha: head } : {}), requestedAt: this.now() };
+      delete task.decision;
+      this.log(task, 'error', `Branch "${task.branch}" changed after this approval was requested. Review it, then approve again.`);
+      throw new Error(`Branch "${task.branch}" changed since you were asked. Review the new commits, then approve again.`);
+    }
     const result = await this.opts.runner.pushAndOpenPR({
       cwd,
       branch: task.branch,
@@ -304,6 +329,7 @@ export class TaskStore {
   }
 
   reject(id: string): Task {
+    if (this.approving.has(id)) throw new Error('This task is being approved and can no longer be rejected.');
     const task = this.require(id);
     if (task.status !== 'waiting_approval') throw new Error(`Task is ${task.status}; only tasks waiting for approval can be rejected.`);
     task.status = 'rejected';
@@ -362,6 +388,12 @@ export class TaskStore {
       return;
     }
     this.log(task, 'system', `Working in ${project.name} (${project.path}) with ${mainAgent.name}…`, mainAgent.id);
+    const headBefore = git(cwd, ['rev-parse', 'HEAD']);
+    const tipsBefore = new Map(
+      (git(cwd, ['for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads']) ?? '')
+        .split('\n')
+        .map((line) => line.split(' ') as [string, string]),
+    );
     let totalCost = 0;
     let finalOutput = '';
     try {
@@ -387,6 +419,10 @@ export class TaskStore {
           const res = await this.runOne(task, specialist, buildSpecialistPrompt(task, lead, piece), project, cwd);
           totalCost += res.costUsd ?? 0;
           reports.push({ agent: specialist, output: res.output });
+        }
+        if (reports.length > 0 && !reports.some((r) => r.output.trim())) {
+          this.fail(task, 'Every specialist run failed.');
+          return;
         }
         if (reports.length === 0) {
           // No usable specialists: the lead's plan output already contains the work.
@@ -420,7 +456,10 @@ export class TaskStore {
     task.output = finalOutput.trim();
     const branch = git(cwd, ['branch', '--show-current']);
     const dirty = (git(cwd, ['status', '--porcelain']) ?? '').length > 0;
-    const onDefault = !branch || branch === 'main' || branch === 'master' || branch === 'HEAD';
+    const onDefault = !branch || branch === 'main' || branch === 'master' || branch === 'HEAD' || branch === project.defaultBranch;
+    // Compare with where this branch was, not with whichever branch was checked out at the start.
+    const tipBefore = branch && branch !== 'HEAD' ? tipsBefore.get(branch) : headBefore;
+    const committedOnDefault = onDefault && Boolean(tipBefore) && git(cwd, ['rev-parse', 'HEAD']) !== tipBefore;
     const featureBranch = !onDefault ? branch! : undefined;
     task.finishedAt = this.now();
     if (featureBranch) {
@@ -430,6 +469,7 @@ export class TaskStore {
         reason: `Branch "${featureBranch}" is ready. Approve to push it${config.approval.pullRequest ? ' and open a pull request' : ''}.`,
         branch: featureBranch,
         requestedAt: this.now(),
+        ...(git(cwd, ['rev-parse', 'HEAD']) ? { sha: git(cwd, ['rev-parse', 'HEAD'])! } : {}),
       };
       this.log(task, 'system', `Waiting for the owner's approval to push branch "${featureBranch}".`);
     } else if (dirty) {
@@ -439,6 +479,15 @@ export class TaskStore {
         requestedAt: this.now(),
       };
       this.log(task, 'system', 'Waiting for the owner: uncommitted changes on the default branch.');
+    } else if (committedOnDefault || task.needsOk === true) {
+      task.status = 'waiting_approval';
+      task.approval = {
+        reason: committedOnDefault
+          ? `New commits landed directly on "${branch ?? 'detached HEAD'}". Review them; the office will not push the default branch.`
+          : 'This routine waits for your OK before it is marked finished.',
+        requestedAt: this.now(),
+      };
+      this.log(task, 'system', `Waiting for the owner: ${task.approval.reason}`);
     } else {
       task.status = 'done';
       this.log(task, 'system', 'Task finished.');

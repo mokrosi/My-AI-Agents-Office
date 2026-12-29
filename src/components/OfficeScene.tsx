@@ -1,20 +1,23 @@
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Crown, Minus, Plus, RotateCcw } from 'lucide-react';
-import type { Agent, AgentRunStatus, AgentStatus, DepartmentId } from '../../shared/types.ts';
+import { Crown, Maximize, Minimize, Minus, Plus, RotateCcw } from 'lucide-react';
+import type { Agent, AgentRunStatus, AgentStatus, DepartmentId, OfficeConfig, Task } from '../../shared/types.ts';
 import { DEPARTMENTS, departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, statusLabel } from '../format.ts';
-import { PROVIDERS } from '../../shared/providers.ts';
+import { PROVIDERS, resolveSeatProvider } from '../../shared/providers.ts';
 import { createProviderCharacter, type ProviderCharacterRig } from './characters.ts';
 import { computeLayout, POD_ZONES, ROOM, STATUS_COLORS, STATUS_SCREEN, type PodZone, type SeatLayout } from '../office/layout.ts';
 import { makeCodeTexture } from '../office/textures.ts';
-import { buildRoom } from '../office/buildRoom.ts';
+import { buildRoom, type RoomHandle } from '../office/buildRoom.ts';
+import { boardData } from '../office/board.ts';
 
 interface Props {
   agents: Agent[];
+  config: OfficeConfig;
+  tasks: Task[];
   statuses: Record<string, AgentStatus>;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -39,11 +42,13 @@ function roundedBoxGeo(w: number, h: number, d: number, r: number): RoundedBoxGe
   return new RoundedBoxGeometry(w, h, d, 3, Math.min(r, Math.min(w, h, d) * 0.48));
 }
 
-export default function OfficeScene({ agents, statuses, selectedId, onSelect }: Props) {
+export default function OfficeScene({ agents, config, tasks, statuses, selectedId, onSelect }: Props) {
   const seats = useMemo(() => computeLayout(agents), [agents]);
+  const [unavailable, setUnavailable] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const agentKey = useMemo(
-    () => seats.map((s) => `${s.agent.id}:${s.agent.department}:${s.agent.lead ? 1 : 0}:${s.agent.provider ?? 'claude'}:${s.agent.model ?? ''}`).join('|'),
-    [seats],
+    () => seats.map((s) => `${s.agent.id}:${s.agent.department}:${s.agent.lead ? 1 : 0}:${resolveSeatProvider(s.agent, config).provider}`).join('|'),
+    [seats, config],
   );
 
   const mountRef = useRef<HTMLDivElement>(null);
@@ -52,8 +57,25 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
   const statusesRef = useRef(statuses);
   const selectedRef = useRef(selectedId);
   const onSelectRef = useRef(onSelect);
+  const roomRef = useRef<RoomHandle | null>(null);
+  const board = useMemo(() => boardData(config.name, agents, statuses, tasks), [config.name, agents, statuses, tasks]);
+  const boardKey = JSON.stringify(board);
+  const boardRef = useRef(board);
+  boardRef.current = board;
   const hoveredRef = useRef<string | null>(null);
   const apiRef = useRef<{ reset: () => void; zoom: (factor: number) => void } | null>(null);
+
+  useEffect(() => {
+    const onChange = (): void => setFullscreen(document.fullscreenElement !== null && document.fullscreenElement === mountRef.current?.parentElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  const toggleFullscreen = (): void => {
+    // The whole stage goes full screen, so labels and controls come with the canvas.
+    const change = document.fullscreenElement ? document.exitFullscreen() : mountRef.current?.parentElement?.requestFullscreen();
+    change?.catch(() => setFullscreen(false));
+  };
 
   useEffect(() => {
     statusesRef.current = statuses;
@@ -73,7 +95,15 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     motionQuery.addEventListener('change', onMotionChange);
 
     // ---------- Renderer, scene, environment ----------
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    } catch {
+      // Blocklisted GPU or exhausted contexts: keep the rest of the office usable.
+      motionQuery.removeEventListener('change', onMotionChange);
+      setUnavailable(true);
+      return;
+    }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setClearColor(0x000000, 0);
     renderer.shadowMap.enabled = true;
@@ -92,7 +122,9 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     pmrem.dispose();
     envScene.dispose?.();
 
-    const roomUpdate = buildRoom(scene);
+    const room = buildRoom(scene, config.name);
+    room.setBoard(boardRef.current);
+    roomRef.current = room;
 
     // ---------- Camera & controls ----------
     const camera = new THREE.OrthographicCamera(-14, 14, 9, -9, 0.1, 240);
@@ -118,9 +150,9 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       const aspect = w / h;
       camera.updateMatrixWorld(true);
       const inv = camera.matrixWorld.clone().invert();
-      const hw = ROOM.halfW + 1.3;
-      const hd = ROOM.halfD + 0.9;
-      const top = ROOM.wallH + 0.65;
+      const hw = ROOM.halfW + 0.7;
+      const hd = ROOM.halfD + 0.7;
+      const top = ROOM.wallH + 0.2;
       const pts: [number, number, number][] = [];
       for (const x of [-hw, hw]) for (const y of [-0.95, top]) for (const z of [-hd, hd]) pts.push([x, y, z]);
       let minX = Infinity;
@@ -129,7 +161,7 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       let maxY = -Infinity;
       const v = new THREE.Vector3();
       for (const [x, y, z] of pts) {
-        v.set(x, y, z).sub(TARGET).applyMatrix4(inv);
+        v.set(x, y, z).applyMatrix4(inv);
         minX = Math.min(minX, v.x);
         maxX = Math.max(maxX, v.x);
         minY = Math.min(minY, v.y);
@@ -139,7 +171,7 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       const halfH = (maxY - minY) / 2;
       const cx = (minX + maxX) / 2;
       const cy = (minY + maxY) / 2;
-      const pad = 1.04;
+      const pad = 1.03;
       const needH = Math.max(halfH, halfW / aspect) * pad;
       const needW = needH * aspect;
       camera.left = cx - needW;
@@ -181,17 +213,16 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     // ---------- Seats, desks, provider characters ----------
     const codeTex = makeCodeTexture();
     const seatMats = {
-      desk: new THREE.MeshStandardMaterial({ color: 0xcb9863, roughness: 0.66 }),
-      deskDark: new THREE.MeshStandardMaterial({ color: 0x93663f, roughness: 0.74 }),
-      dark: new THREE.MeshStandardMaterial({ color: 0x1d212c, roughness: 0.5, metalness: 0.35 }),
-      black: new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.6, metalness: 0.15 }),
-      cream: new THREE.MeshStandardMaterial({ color: 0xf0e7d8, roughness: 0.7 }),
-      clay: new THREE.MeshStandardMaterial({ color: 0xd97757, roughness: 0.65 }),
-      brass: new THREE.MeshStandardMaterial({ color: 0xd9a441, roughness: 0.35, metalness: 0.65 }),
-      leaf: new THREE.MeshStandardMaterial({ color: 0x5c9a56, roughness: 0.86 }),
-      pot: new THREE.MeshStandardMaterial({ color: 0xa9664b, roughness: 0.8 }),
+      top: new THREE.MeshStandardMaterial({ color: 0xe9ebef, roughness: 0.45 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x3a404b, roughness: 0.45, metalness: 0.5 }),
+      black: new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.55, metalness: 0.2 }),
+      mug: new THREE.MeshStandardMaterial({ color: 0xf2f3f5, roughness: 0.6 }),
     };
-    const mugMats = [seatMats.cream, seatMats.clay, seatMats.brass];
+    const podPanelMats = new Map(
+      DEPARTMENTS.map((d) => [d.id, new THREE.MeshStandardMaterial({ color: new THREE.Color(d.color).lerp(new THREE.Color(0x2c313a), 0.45), roughness: 0.95 })]),
+    );
+    const screenGeo = new THREE.PlaneGeometry(0.84, 0.5);
+    const towerGlow = new THREE.MeshBasicMaterial({ color: 0x7fd4ff, toneMapped: false });
     const pickRoots: THREE.Group[] = [];
     const runtimes: SeatRuntime[] = [];
     const ringGeo = new THREE.RingGeometry(0.94, 1.05, 48);
@@ -205,75 +236,57 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       root.position.set(seat.x, 0, seat.z);
       root.userData.agentId = seat.agent.id;
 
-      const deskTop = new THREE.Mesh(roundedBoxGeo(2.2, 0.11, 1.14, 0.045), seatMats.desk);
-      deskTop.position.set(0, 0.8, 0);
-      deskTop.castShadow = true;
-      deskTop.receiveShadow = true;
-      root.add(deskTop);
+      const part = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number, r = 0.02): THREE.Mesh => {
+        const mesh = new THREE.Mesh(roundedBoxGeo(w, h, d, r), mat);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+        return mesh;
+      };
 
-      for (const lx of [-0.97, 0.97]) {
-        for (const lz of [-0.45, 0.45]) {
-          const leg = new THREE.Mesh(roundedBoxGeo(0.09, 0.78, 0.09, 0.025), seatMats.dark);
-          leg.position.set(lx, 0.39, lz);
-          leg.castShadow = true;
-          root.add(leg);
-        }
+      // Sit-stand desk: white top on two steel T-legs
+      part(2.24, 0.08, 1.12, seatMats.top, 0, 0.82, 0);
+      for (const x of [-0.94, 0.94]) {
+        part(0.1, 0.76, 0.12, seatMats.dark, x, 0.4, -0.2);
+        part(0.14, 0.05, 0.86, seatMats.dark, x, 0.05, -0.04);
       }
-      const drawer = new THREE.Mesh(roundedBoxGeo(0.56, 0.42, 0.96, 0.04), seatMats.deskDark);
-      drawer.position.set(0.76, 0.56, 0);
-      drawer.castShadow = true;
-      drawer.receiveShadow = true;
-      root.add(drawer);
-      const handle = new THREE.Mesh(roundedBoxGeo(0.28, 0.035, 0.04, 0.012), seatMats.brass);
-      handle.position.set(0.76, 0.64, 0.5);
-      root.add(handle);
+      // Acoustic screen in the pod colour along the far edge
+      const panelMat = podPanelMats.get(seat.dept.id)!;
+      part(2.24, 0.5, 0.07, panelMat, 0, 1.08, -0.56);
 
-      // Monitor (faces +z, toward the camera and the Clawd standing in front of it)
-      const base = new THREE.Mesh(roundedBoxGeo(0.42, 0.035, 0.24, 0.015), seatMats.black);
-      base.position.set(0, 0.872, -0.16);
-      root.add(base);
-      const neck = new THREE.Mesh(roundedBoxGeo(0.09, 0.3, 0.06, 0.02), seatMats.dark);
-      neck.position.set(0, 1.0, -0.2);
-      neck.castShadow = true;
-      root.add(neck);
-      const monitor = new THREE.Mesh(roundedBoxGeo(1.1, 0.64, 0.075, 0.035), seatMats.black);
-      monitor.position.set(0, 1.3, -0.2);
-      monitor.castShadow = true;
-      root.add(monitor);
+      // Dual monitors, angled in toward the character
       const screenMat = new THREE.MeshBasicMaterial({ map: codeTex, color: STATUS_SCREEN.idle, toneMapped: false });
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.52), screenMat);
-      screen.position.set(0, 1.3, -0.155);
-      root.add(screen);
+      for (const side of [-1, 1]) {
+        const display = new THREE.Group();
+        display.position.set(side * 0.47, 1.34, -0.24);
+        display.rotation.y = -side * 0.2;
+        const bezel = new THREE.Mesh(roundedBoxGeo(0.9, 0.56, 0.05, 0.02), seatMats.black);
+        bezel.castShadow = true;
+        const screen = new THREE.Mesh(screenGeo, screenMat);
+        screen.position.z = 0.028;
+        display.add(bezel, screen);
+        root.add(display);
+        part(0.07, 0.3, 0.05, seatMats.dark, side * 0.47, 1.01, -0.29);
+        part(0.3, 0.025, 0.2, seatMats.dark, side * 0.47, 0.875, -0.26, 0.01);
+      }
 
-      const keyboard = new THREE.Mesh(roundedBoxGeo(0.72, 0.035, 0.22, 0.015), seatMats.dark);
-      keyboard.position.set(0, 0.873, 0.27);
-      root.add(keyboard);
-      const mouse = new THREE.Mesh(roundedBoxGeo(0.12, 0.035, 0.17, 0.02), seatMats.black);
-      mouse.position.set(0.5, 0.873, 0.27);
-      root.add(mouse);
-      const mug = new THREE.Mesh(mugGeo, mugMats[seat.index % mugMats.length] ?? seatMats.clay);
-      mug.position.set(-0.74, 0.915, 0.26);
+      // Desktop tower under the desk with a power strip of light
+      part(0.3, 0.6, 0.64, seatMats.black, 0.7, 0.32, -0.12, 0.04);
+      const light = new THREE.Mesh(roundedBoxGeo(0.03, 0.44, 0.02, 0.008), towerGlow);
+      light.position.set(0.62, 0.32, 0.205);
+      root.add(light);
+
+      part(0.74, 0.035, 0.24, seatMats.dark, -0.04, 0.875, 0.22, 0.012);
+      part(0.34, 0.008, 0.28, seatMats.black, 0.55, 0.864, 0.22, 0.003);
+      part(0.11, 0.04, 0.17, seatMats.dark, 0.55, 0.888, 0.22);
+      const mug = new THREE.Mesh(mugGeo, seatMats.mug);
+      mug.position.set(-0.8, 0.915, 0.24);
       mug.castShadow = true;
       root.add(mug);
-      const notebook = new THREE.Mesh(roundedBoxGeo(0.3, 0.025, 0.22, 0.012), seatMats.cream);
-      notebook.position.set(-0.46, 0.868, 0.02);
-      notebook.rotation.y = 0.18;
-      root.add(notebook);
-
-      // A tiny desk succulent on every third desk
-      if (seat.index % 3 === 0) {
-        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.1, 12), seatMats.pot);
-        pot.position.set(-0.88, 0.905, -0.3);
-        pot.castShadow = true;
-        root.add(pot);
-        const leaf = new THREE.Mesh(new THREE.IcosahedronGeometry(0.095, 1), seatMats.leaf);
-        leaf.position.set(-0.88, 1.0, -0.3);
-        leaf.castShadow = true;
-        root.add(leaf);
-      }
 
       // Provider character stands in front of the desk, turned slightly toward the camera
-      const rig = createProviderCharacter(seat.agent.provider, { color: departmentColor(seat.agent.department), lead: seat.agent.lead });
+      const rig = createProviderCharacter(resolveSeatProvider(seat.agent, config).provider, { color: departmentColor(seat.agent.department), lead: seat.agent.lead });
       rig.group.position.set(0, 0.035, 0.98);
       rig.group.scale.setScalar(1.45);
       rig.group.rotation.y = 0.2;
@@ -395,8 +408,10 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     const clock = new THREE.Clock();
     let frame = 0;
     let disposed = false;
+    let onScreen = true;
+    let lastRender = 0;
     const schedule = (): void => {
-      if (disposed || document.hidden || frame) return;
+      if (disposed || document.hidden || !onScreen || frame) return;
       frame = requestAnimationFrame(tick);
     };
     const anchor = new THREE.Vector3();
@@ -483,15 +498,17 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       }
     };
 
-    const tick = (): void => {
+    const tick = (stamp: number): void => {
       frame = 0;
-      if (disposed || document.hidden) return;
+      if (disposed || document.hidden || !onScreen) return;
       schedule();
-      const delta = Math.min(clock.getDelta(), 0.05);
-      const time = clock.elapsedTime;
-      void delta;
-      controls.update();
-      roomUpdate(reducedMotion ? 0 : time);
+      const moved = controls.update();
+      // An idle office only needs 30fps; interaction and live work get the full rate.
+      const busy = moved || hoveredRef.current !== null || Object.values(statusesRef.current).some((s) => s.status !== 'idle');
+      if (!busy && stamp - lastRender < 32) return;
+      lastRender = stamp;
+      const time = clock.getElapsedTime();
+      room.update(reducedMotion ? 0 : time);
 
       const selected = selectedRef.current;
       const hovered = hoveredRef.current;
@@ -548,12 +565,18 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
+    const viewObserver = new IntersectionObserver((entries) => {
+      onScreen = entries.some((e) => e.isIntersecting);
+      if (onScreen) schedule();
+    });
+    viewObserver.observe(mount);
     schedule();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       resizeObserver.disconnect();
+      viewObserver.disconnect();
       motionQuery.removeEventListener('change', onMotionChange);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       canvas.removeEventListener('pointerdown', onPointerDown);
@@ -562,6 +585,7 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       canvas.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
       apiRef.current = null;
+      roomRef.current = null;
       for (const rt of runtimes) rt.rig.dispose();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -577,9 +601,16 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       });
       envTarget.dispose();
       renderer.dispose();
+      renderer.forceContextLoss();
       if (canvas.parentElement === mount) mount.removeChild(canvas);
     };
-  }, [agentKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentKey, config.name]);
+
+  // Redraw the video wall only when a number on it changes.
+  useEffect(() => {
+    roomRef.current?.setBoard(boardRef.current);
+  }, [boardKey]);
 
   const onSceneKeyDown = (e: React.KeyboardEvent): void => {
     if (e.key === 'Escape' && selectedId) {
@@ -587,6 +618,14 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
       onSelect(null);
     }
   };
+
+  if (unavailable) {
+    return (
+      <div className="stage-empty p-6 text-center">
+        The 3D office needs WebGL, which this browser could not start. Use the pod list or the Team tab to pick a seat.
+      </div>
+    );
+  }
 
   return (
     <>
@@ -624,7 +663,7 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
         {seats.map((seat) => {
           const status = statuses[seat.agent.id]?.status ?? 'idle';
           const name = agentDisplayName(seat.agent.name);
-          const providerId = seat.agent.provider ?? 'claude';
+          const providerId = resolveSeatProvider(seat.agent, config).provider;
           const provider = PROVIDERS[providerId];
           return (
             <button
@@ -644,10 +683,10 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
                 if (hoveredRef.current === seat.agent.id) hoveredRef.current = null;
               }}
               aria-label={`${name}, ${seat.agent.role}, ${departmentLabel(seat.agent.department)} pod${seat.agent.lead ? ', pod lead' : ''}, ${provider.label}, ${statusLabel(status)}`}
-              title={`${name} (${provider.label} · ${provider.character}) — ${statusLabel(status)}`}
+              title={`${name} (${provider.label} · ${provider.character}) · ${statusLabel(status)}`}
             >
               <span className="status-dot" data-status={status} aria-hidden />
-              {seat.agent.lead && <Crown size={10} className="text-[#e8b84a]" aria-hidden />}
+              {seat.agent.lead && <Crown size={10} className="text-warning" aria-hidden />}
               {name}
               <span
                 aria-hidden
@@ -669,6 +708,17 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
           <RotateCcw size={13} />
           <span className="hidden sm:inline">Reset view</span>
         </button>
+        {document.fullscreenEnabled && (
+          <button
+            type="button"
+            className="stage-tool-btn"
+            onClick={toggleFullscreen}
+            aria-label={fullscreen ? 'Exit full screen' : 'Full screen'}
+            title={fullscreen ? 'Exit full screen (Esc)' : 'Full screen'}
+          >
+            {fullscreen ? <Minimize size={14} /> : <Maximize size={14} />}
+          </button>
+        )}
       </div>
       <div className="stage-hint" aria-hidden="true">
         Drag to orbit · scroll to zoom · click a seat

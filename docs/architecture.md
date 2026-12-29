@@ -150,10 +150,11 @@ detected by mtime and reloaded.
   shadows, raycast hover/selection, zoom/reset toolbar and a DOM overlay of projected pod tags and
   seat name tags (shown on hover, keyboard focus or selection; `aria-label`s on every button).
   The room shell lives in `src/office/buildRoom.ts` (floor platform, cut-away back and left walls,
-  sunset windows, door, whiteboard, clock, poster, coffee bar, printer, server rack, fairy lights,
-  five pod rugs, meeting nook, lounge sofa, plants, lighting). `src/office/layout.ts` defines the
+  city glazing, video wall, glass boardroom and server room, reception, pantry, phone booths,
+  standing table, five pod carpets, plants, lighting). `src/office/layout.ts` defines the
   five pod zones and maps roster agents to seats; `src/office/textures.ts` draws all canvas textures
-  (wood planks, sunset skyline, code screens, sprint whiteboard, poster).
+  (floor tiles, city skyline, code screens, video wall, reception sign); `board.ts` derives the
+  video wall numbers from office state.
 - **Characters** — `src/components/Clawd.ts` builds Claude's Clawd procedurally in Three.js from
   the design and animation principles in `vendor/ClaudeAnimationBase` (blocky clay body, four
   stubby legs, arm nubs, slit eyes, lead crown, emote bubbles, and per-status poses for idle,

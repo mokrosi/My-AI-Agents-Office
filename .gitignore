@@ -5,3 +5,4 @@ office.config.local.json
 office.agents.local.json
 *.backup-*
 .DS_Store
+*.corrupt

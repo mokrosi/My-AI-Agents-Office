@@ -38,11 +38,12 @@ fitted camera.
 #### Scenario: Pods and seats
 
 - **WHEN** the office tab is shown
-- **THEN** the scene shows a single open-plan room with one warm wood floor, cut-away back and
-  left walls with sunset windows and props (door, whiteboard, clock, poster, coffee bar, server
-  rack, plants, meeting nook and lounge), and five pod rugs each carrying a pod tag
-- **AND** each of the 22 seats shows a desk, monitor and provider-specific character on its pod
-  rug, with a gold crown for pod leads
+- **THEN** the scene shows a single company headquarters floor with a tiled floor, cut-away back
+  and left walls with floor-to-ceiling city glazing, a video wall, a glass boardroom, a glass server
+  room, reception, pantry, phone booths and a standing table, and five pod carpets outlined in the
+  pod colour, each carrying a pod tag
+- **AND** each of the 22 seats shows a desktop workstation (dual monitors and tower) and provider-specific
+  character on its pod carpet, with a gold crown for pod leads
 - **AND** Claude, Codex, OpenCode, Cursor and Agy characters have distinct silhouettes and provider
   colours, with seat pod accents, rather than every seat drawing the same Clawd model
 - **AND** all five pods and 22 seats are framed inside the visible scene at desktop and narrow
@@ -80,6 +81,12 @@ fitted camera.
 - **THEN** the camera rotates or zooms around the office within safe limits
 - **AND** zoom-in, zoom-out and reset-view controls adjust the camera or restore the default
   isometric angle and auto-fit framing
+
+#### Scenario: Video wall
+
+- **WHEN** active seats, task states or approvals change
+- **THEN** the video wall shows the current office name, active seats, tasks in flight, approvals,
+  failures and per-pod activity, using only real office state
 
 ### Requirement: Task composer and board
 
@@ -212,3 +219,48 @@ consistent dark styling, accessible controls and visible system status.
   status colours, selection rings and text remain visible
 - **AND** the 3D render loop pauses while the document is hidden and resumes when it becomes
   visible again
+
+### Requirement: Full-screen office
+
+The office scene SHALL offer a full-screen control when the browser supports full screen.
+
+#### Scenario: Entering and leaving full screen
+
+- **WHEN** the user activates the full-screen control on the office scene
+- **THEN** the scene, its labels and its controls fill the screen
+- **AND** the same control or Escape returns to the office layout
+
+### Requirement: Stable composer and task selection
+
+The UI SHALL keep the owner's unsent work and reviewed task stable while state updates arrive.
+
+#### Scenario: Switching views with a draft
+
+- **WHEN** the user types a task, visits another view and returns
+- **THEN** the draft text and choices are still there
+
+#### Scenario: A new task arrives while one is on screen
+
+- **WHEN** a task detail is shown and another task is created
+- **THEN** the detail panel and its actions keep targeting the same task
+
+#### Scenario: Past schedule time
+
+- **WHEN** the user submits a task with a past or incomplete start time
+- **THEN** the composer shows a field error and creates no task
+
+#### Scenario: WebGL unavailable
+
+- **WHEN** the browser cannot create a WebGL context
+- **THEN** the office view explains this and the rest of the application stays usable
+
+### Requirement: Touch and assistive technology access
+
+The web UI SHALL remain operable by touch and assistive technology: each view SHALL expose exactly
+one main landmark and a named navigation region, text SHALL meet WCAG AA contrast, and on coarse
+pointers form controls and buttons outside the 3D overlay SHALL be at least 44px tall.
+
+#### Scenario: Scrolling past the office on a phone
+
+- **WHEN** a touch user swipes vertically with one finger over the 3D scene
+- **THEN** the page scrolls, while sideways drags and two-finger gestures still move the camera

@@ -1,6 +1,6 @@
 import type { Agent, AgentStatus, OfficeConfig } from '../../shared/types.ts';
 import { departmentColor, departmentLabel, DEPARTMENTS } from '../departments.ts';
-import { PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
+import { resolveSeatProvider } from '../../shared/providers.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
 import Icon from './Icon.tsx';
 import { ProviderBadge } from './ProviderBadge.tsx';
@@ -16,26 +16,16 @@ interface Props {
 
 export default function TeamPanel({ agents, statuses, config, selectedId, onSelect }: Props) {
   return (
-    <div className="surface flex flex-col gap-5 p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold tracking-tight text-foreground">The team</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Click a seat to jump to it in the office.</p>
-        </div>
-        <span className="tabular text-xs text-muted-foreground">
-          {agents.length} seats · {DEPARTMENTS.length} pods · default {PROVIDERS[config.provider]?.shortLabel ?? 'Claude'}{' '}
-          <span className="font-mono text-foreground/85">{modelLabel(config.model)}</span>
-        </span>
-      </div>
+    <div className="flex flex-col gap-4">
       {DEPARTMENTS.map((dept) => {
         const members = agents.filter((a) => a.department === dept.id);
         return (
           <section key={dept.id} aria-label={`${departmentLabel(dept.id)} pod`}>
-            <h3 className="mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-[0.12em] uppercase" style={{ color: dept.color }}>
+            <h2 className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-foreground">
               <span className="status-dot !h-2 !w-2" style={{ background: dept.color }} />
               {departmentLabel(dept.id)}
-              <span className="font-medium tracking-normal text-muted-foreground normal-case">· {members.length} seats</span>
-            </h3>
+              <span className="text-xs font-normal text-muted-foreground">{members.length} seats</span>
+            </h2>
             <div className="grid gap-2.5 sm:grid-cols-2 2xl:grid-cols-3">
               {members.map((a) => {
                 const st = statuses[a.id];
@@ -47,6 +37,7 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                     type="button"
                     className="pick-card"
                     data-selected={selectedId === a.id}
+                    aria-pressed={selectedId === a.id}
                     onClick={() => onSelect(a.id)}
                   >
                     <div className="flex items-start gap-2.5">

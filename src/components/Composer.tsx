@@ -4,6 +4,7 @@ import { PROVIDER_LIST, PROVIDERS, defaultModelFor, modelLabel, resolveSeatProvi
 import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
+import { useDraft } from '../useDraft.ts';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
 import { Button } from './ui/button.tsx';
@@ -13,83 +14,116 @@ import { Textarea } from './ui/textarea.tsx';
 interface Props {
   agents: Agent[];
   config: OfficeConfig;
-  initialDept?: DepartmentId;
-  initialAgent?: string | null;
+  /** Seat selected in the office scene; the composer follows it when it changes. */
+  seatId?: string | null;
   onCreated?: (taskId: string) => void;
-  compact?: boolean;
 }
 
-function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
+interface Draft {
+  text: string;
+  dept: DepartmentId;
+  agentId: string | null;
+  projectId: string;
+  provider: '' | ProviderId;
+  model: string;
+  team: boolean;
+  when: string;
+  seatSeen: string | null;
+}
+
+const EMPTY: Draft = {
+  text: '',
+  dept: 'engineering',
+  agentId: null,
+  projectId: '',
+  provider: '',
+  model: '',
+  team: false,
+  when: '',
+  seatSeen: null,
+};
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <label className={`flex min-w-0 flex-col gap-1 ${className}`}>
-      <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</span>
+    <label className="flex min-w-0 flex-col gap-1">
+      <span className="field-label">{label}</span>
       {children}
     </label>
   );
 }
 
-export default function Composer({ agents, config, initialDept, initialAgent, onCreated, compact }: Props) {
-  const [text, setText] = useState('');
-  const [dept, setDept] = useState<DepartmentId>(initialDept ?? 'engineering');
-  const [agentId, setAgentId] = useState<string | null>(initialAgent ?? null);
-  const [projectId, setProjectId] = useState<string>(config.projects[0]?.id ?? '');
-  const [providerOverride, setProviderOverride] = useState<'' | ProviderId>('');
-  const [modelOverride, setModelOverride] = useState('');
-  const [team, setTeam] = useState(false);
-  const [when, setWhen] = useState('');
+export default function Composer({ agents, config, seatId, onCreated }: Props) {
+  const [draft, setDraft] = useDraft<Draft>('composer', EMPTY);
+  const [moreOpen, setMoreOpen] = useState(() => Boolean(draft.provider || draft.model || draft.when || draft.team));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
+  const [whenError, setWhenError] = useState<string | null>(null);
+  const [assigned, setAssigned] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const whenRef = useRef<HTMLInputElement>(null);
+  // Latest draft for the async submit, so typing during a request is not overwritten.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const update = (patch: Partial<Draft>): void => setDraft({ ...draftRef.current, ...patch });
 
   useEffect(() => {
-    if (initialDept) setDept(initialDept);
-    if (initialAgent !== undefined) setAgentId(initialAgent);
-  }, [initialDept, initialAgent]);
+    // Composers that are not tied to the scene leave the seat memory alone.
+    if (seatId === undefined || seatId === draft.seatSeen) return;
+    const seat = agents.find((a) => a.id === seatId);
+    // Deselecting a seat keeps whatever the owner has chosen.
+    update(seat ? { seatSeen: seatId, dept: seat.department, agentId: seat.lead ? null : seat.id } : { seatSeen: seatId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seatId]);
 
-  useEffect(() => {
-    if (!config.projects.some((p) => p.id === projectId)) setProjectId(config.projects[0]?.id ?? '');
-  }, [config.projects, projectId]);
-
-  const members = agents.filter((a) => a.department === dept);
-  const selectedAgent = agentId ? agents.find((a) => a.id === agentId && a.department === dept) : null;
-  const targetAgent = selectedAgent ?? members.find((a) => a.lead) ?? members[0];
-  const effective = resolveSeatProvider(targetAgent, config);
-  const effectiveProvider = PROVIDERS[effective.provider];
-  const modelSuggestions = providerOverride ? PROVIDERS[providerOverride].models : PROVIDERS[effective.provider].models;
-  const modelPlaceholder = providerOverride
-    ? `Default: ${modelLabel(defaultModelFor(providerOverride))}`
-    : `Seat default: ${modelLabel(effective.model)}`;
+  const projectId = config.projects.some((p) => p.id === draft.projectId) ? draft.projectId : (config.projects[0]?.id ?? '');
+  const members = agents.filter((a) => a.department === draft.dept);
+  const lead = members.find((a) => a.lead) ?? members[0];
+  const selectedAgent = draft.team ? undefined : members.find((a) => a.id === draft.agentId);
+  const seatRun = resolveSeatProvider(selectedAgent ?? lead, config);
+  // Team runs use each member's own CLI, so per-task overrides do not apply.
+  const provider = draft.team ? '' : draft.provider;
+  const model = draft.team ? '' : draft.model.trim();
+  const runProvider = provider || seatRun.provider;
+  const runModel = model || modelLabel(provider ? defaultModelFor(provider) : seatRun.model);
+  const optionCount = [provider, model, draft.when, draft.team].filter(Boolean).length;
 
   const submit = async (): Promise<void> => {
     if (busy) return;
-    if (!text.trim()) {
+    setAssigned(null);
+    if (!draft.text.trim()) {
       setTextError('Describe the task before assigning.');
       textareaRef.current?.focus();
       return;
     }
+    let at: number | undefined;
+    const half = whenRef.current?.validity.badInput;
+    if (half || draft.when) {
+      at = half ? Number.NaN : new Date(draft.when).getTime();
+      if (!Number.isFinite(at) || at <= Date.now()) {
+        setWhenError(half ? 'Finish the date and time, or clear the field.' : 'Pick a time in the future, or clear the field.');
+        setMoreOpen(true);
+        requestAnimationFrame(() => whenRef.current?.focus());
+        return;
+      }
+    }
     setBusy(true);
     setError(null);
     setTextError(null);
+    setWhenError(null);
     try {
-      const body: Record<string, unknown> = {
-        text: text.trim(),
-        dept,
-        team,
-        ...(selectedAgent && !team ? { agent: selectedAgent.id } : {}),
+      const res = await post<{ task: { id: string } }>('/api/tasks', {
+        text: draft.text.trim(),
+        dept: draft.dept,
+        team: draft.team,
+        ...(selectedAgent ? { agent: selectedAgent.id } : {}),
         ...(projectId ? { projectId } : {}),
-        ...(providerOverride ? { provider: providerOverride } : {}),
-        ...(modelOverride.trim() ? { model: modelOverride.trim() } : {}),
-      };
-      if (when) {
-        const at = new Date(when).getTime();
-        if (Number.isFinite(at)) body.at = at;
-      }
-      const res = await post<{ task: { id: string } }>('/api/tasks', body);
-      setText('');
-      setWhen('');
-      setProviderOverride('');
-      setModelOverride('');
+        ...(provider ? { provider } : {}),
+        ...(model ? { model } : {}),
+        ...(at ? { at } : {}),
+      });
+      update({ text: '', when: '', provider: '', model: '' });
+      setAssigned(at ? 'Task scheduled.' : 'Task assigned.');
       onCreated?.(res.task.id);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -105,20 +139,42 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
         void submit();
       }}
       noValidate
-      className="surface flex flex-col gap-3 p-3.5 sm:p-4"
+      className="surface flex flex-col gap-3 p-3 sm:p-4"
       aria-label="Assign a task"
     >
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+      <div className="flex flex-col gap-1.5">
+        <Textarea
+          ref={textareaRef}
+          value={draft.text}
+          onChange={(e) => {
+            update({ text: e.target.value });
+            setAssigned(null);
+            if (textError && e.target.value.trim()) setTextError(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+          placeholder="Describe a task for the team"
+          title="Ctrl/⌘ Enter to assign"
+          rows={2}
+          aria-label="Task description"
+          aria-invalid={Boolean(textError)}
+          aria-describedby={textError ? 'composer-text-error' : undefined}
+          className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain text-base leading-relaxed md:text-[0.85rem]"
+        />
+        {textError && (
+          <p id="composer-text-error" role="alert" className="text-xs text-destructive-foreground">
+            {textError}
+          </p>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
         <Field label="Pod">
-          <select
-            className="select-field"
-            value={dept}
-            onChange={(e) => {
-              setDept(e.target.value as DepartmentId);
-              setAgentId(null);
-            }}
-            aria-label="Pod"
-          >
+          <select className="select-field" value={draft.dept} onChange={(e) => update({ dept: e.target.value as DepartmentId, agentId: null })}>
             {DEPARTMENTS.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.label}
@@ -127,8 +183,8 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
           </select>
         </Field>
         <Field label="Seat">
-          <select className="select-field" value={selectedAgent?.id ?? ''} onChange={(e) => setAgentId(e.target.value || null)} aria-label="Seat" disabled={team}>
-            <option value="">Lead (auto)</option>
+          <select className="select-field" value={selectedAgent?.id ?? ''} onChange={(e) => update({ agentId: e.target.value || null })} disabled={draft.team}>
+            <option value="">Pod lead</option>
             {members
               .filter((a) => !a.lead)
               .map((a) => (
@@ -138,44 +194,9 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
               ))}
           </select>
         </Field>
-        <Field label="Provider">
-          <select
-            className="select-field"
-            value={providerOverride}
-            onChange={(e) => {
-              setProviderOverride(e.target.value as '' | ProviderId);
-              setModelOverride('');
-            }}
-            aria-label="Provider override"
-            title="Override the seat/office provider for this task"
-          >
-            <option value="">Seat default ({effectiveProvider.shortLabel})</option>
-            {PROVIDER_LIST.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Model">
-          <Input
-            list="composer-models"
-            value={modelOverride}
-            onChange={(e) => setModelOverride(e.target.value)}
-            placeholder={modelPlaceholder}
-            aria-label="Model override"
-            title="Leave empty to use the selected provider's default model"
-            className="font-mono text-base md:text-xs"
-          />
-          <datalist id="composer-models">
-            {modelSuggestions.map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </Field>
         <Field label="Project">
-          <select className="select-field" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
-            {config.projects.length === 0 && <option value="">No project configured</option>}
+          <select className="select-field" value={projectId} onChange={(e) => update({ projectId: e.target.value })}>
+            {config.projects.length === 0 && <option value="">No project yet</option>}
             {config.projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -183,80 +204,95 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             ))}
           </select>
         </Field>
-        <Field label="Schedule">
-          <Input
-            type="datetime-local"
-            value={when}
-            onChange={(e) => setWhen(e.target.value)}
-            aria-label="Schedule for later"
-            title="Leave empty to run now"
-            className="font-mono text-base md:text-xs"
-          />
-        </Field>
       </div>
 
-      <div className="grid items-end gap-2.5 md:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <Textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-              if (textError && e.target.value.trim()) setTextError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-            placeholder="Describe the task for the team… (Ctrl+Enter to assign)"
-            rows={compact ? 2 : 3}
-            aria-label="Task description"
-            aria-invalid={Boolean(textError)}
-            aria-describedby={textError ? 'composer-text-error' : undefined}
-            className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain text-base leading-relaxed md:text-[0.85rem]"
-          />
-          {textError && (
-            <p id="composer-text-error" role="alert" className="text-xs text-destructive-foreground">
-              {textError}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center md:flex-col md:items-stretch">
-          <label
-            className="inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-input bg-[rgb(12_15_23_/_0.8)] px-3 text-xs text-foreground/85 transition-colors hover:bg-white/[0.06] has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 md:h-8"
-            title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}
-          >
+      {moreOpen && (
+        <div id="composer-options" className="grid grid-cols-1 items-end gap-2.5 sm:grid-cols-2 lg:grid-cols-[repeat(3,minmax(0,1fr))_auto]">
+          <Field label="CLI">
+            <select
+              className="select-field"
+              value={provider}
+              onChange={(e) => update({ provider: e.target.value as '' | ProviderId, model: '' })}
+              disabled={draft.team}
+            >
+              <option value="">Seat default ({PROVIDERS[seatRun.provider].shortLabel})</option>
+              {PROVIDER_LIST.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Model">
+            <Input
+              list="composer-models"
+              value={model}
+              onChange={(e) => update({ model: e.target.value })}
+              placeholder={modelLabel(provider ? defaultModelFor(provider) : seatRun.model)}
+              disabled={draft.team}
+              className="font-mono text-base md:text-xs"
+            />
+            <datalist id="composer-models">
+              {PROVIDERS[runProvider].models.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Start later">
+            <Input
+              ref={whenRef}
+              type="datetime-local"
+              value={draft.when}
+              onChange={(e) => {
+                update({ when: e.target.value });
+                setWhenError(null);
+              }}
+              aria-invalid={Boolean(whenError)}
+              aria-describedby={whenError ? 'composer-when-error' : undefined}
+              className="font-mono text-base md:text-xs"
+            />
+          </Field>
+          <label className="toggle-field" title={`The pod lead plus up to ${config.teams.max - 1} specialists`}>
             <input
               type="checkbox"
-              className="size-3.5 accent-[#e08a63]"
-              checked={team}
-              onChange={(e) => setTeam(e.target.checked)}
+              className="size-3.5 accent-primary"
+              checked={draft.team}
+              onChange={(e) => update({ team: e.target.checked })}
               disabled={!config.teams.enabled}
             />
             Team run
           </label>
-          <Button type="submit" disabled={busy} className="h-9 gap-2 px-4 text-[0.82rem] md:min-w-[8.5rem]">
-            <Icon name="send" size={14} />
-            {busy ? 'Assigning…' : 'Assign task'}
-          </Button>
         </div>
-      </div>
+      )}
+      {whenError && (
+        <p id="composer-when-error" role="alert" className="text-xs text-destructive-foreground">
+          {whenError}
+        </p>
+      )}
 
-      <p className="text-xs text-muted-foreground">
-        Runs on{' '}
-        <span className="font-medium text-foreground/85">
-          {providerOverride ? PROVIDERS[providerOverride].label : effectiveProvider.label}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Button type="button" variant="ghost" size="sm" className="gap-1.5 text-muted-foreground" aria-expanded={moreOpen} aria-controls="composer-options" onClick={() => setMoreOpen(!moreOpen)}>
+          <Icon name={moreOpen ? 'close' : 'plus'} size={13} />
+          Options
+          {!moreOpen && optionCount > 0 ? <span className="tabular text-primary">({optionCount} set)</span> : null}
+        </Button>
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {draft.team ? (
+            'Runs as a team, each seat on its own CLI.'
+          ) : (
+            <>
+              Runs on <span className="text-foreground">{PROVIDERS[runProvider].label}</span> · <span className="font-mono text-foreground">{runModel}</span>
+            </>
+          )}
+        </p>
+        <span role="status" aria-live="polite" className="text-xs text-success-foreground">
+          {assigned}
         </span>
-        {' · '}
-        <span className="font-mono text-foreground/85">
-          {modelOverride.trim()
-            ? modelOverride.trim()
-            : modelLabel(providerOverride ? defaultModelFor(providerOverride) : effective.model)}
-        </span>
-        {!providerOverride && !modelOverride.trim() ? ' (seat default)' : ''}
-      </p>
+        <Button type="submit" disabled={busy} className="h-9 gap-2 px-4 max-sm:w-full">
+          <Icon name="send" size={14} />
+          {busy ? 'Assigning…' : 'Assign task'}
+        </Button>
+      </div>
 
       {error && (
         <Alert variant="destructive">
