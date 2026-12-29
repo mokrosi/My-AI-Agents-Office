@@ -180,8 +180,8 @@ export function createClawd(options: { color: string; lead: boolean }): ClawdRig
   anim.add(bang);
 
   const update = ({ status, time, phase, reducedMotion, selected, hovered }: ClawdUpdate): void => {
-    const amp = reducedMotion ? 0.35 : 1;
-    const t = reducedMotion ? time * 0.4 : time;
+    const amp = reducedMotion ? 0 : 1;
+    const t = reducedMotion ? 0 : time;
 
     anim.position.set(0, 0, 0);
     anim.rotation.set(0, 0, 0);
@@ -280,7 +280,7 @@ export function createClawd(options: { color: string; lead: boolean }): ClawdRig
         armL.rotation.z = -0.18 - breath * 0.04 * amp - perk;
         armR.rotation.z = 0.18 - breath * 0.04 * amp + perk;
         const blinkCycle = (t + phase * 1.3) % 4.6;
-        const blink = blinkCycle < 0.13 ? Math.sin((blinkCycle / 0.13) * Math.PI) : 0;
+        const blink = reducedMotion ? 0 : blinkCycle < 0.13 ? Math.sin((blinkCycle / 0.13) * Math.PI) : 0;
         const eyeScale = 1 - blink * 0.88;
         eyeL.scale.y = eyeScale;
         eyeR.scale.y = eyeScale;

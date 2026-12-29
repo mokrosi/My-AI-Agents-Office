@@ -21,7 +21,7 @@ interface Props {
 function Field({ label, children, className = '' }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={`flex flex-col gap-1 ${className}`}>
-      <span className="text-[0.62rem] font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</span>
+      <span className="text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">{label}</span>
       {children}
     </label>
   );
@@ -125,11 +125,11 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
             onChange={(e) => setWhen(e.target.value)}
             aria-label="Schedule for later"
             title="Leave empty to run now"
-            className="h-8 bg-input/30 font-mono text-[0.72rem]"
+            className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
           />
         </Field>
         <label
-          className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-input bg-input/20 px-2.5 text-xs text-foreground/85 transition-colors hover:bg-input/40 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
+          className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-input bg-input/20 px-2.5 text-xs text-foreground/85 transition-colors hover:bg-input/40 has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50"
           title={`Run the pod lead and up to ${config.teams.max - 1} specialists`}
         >
           <input
@@ -156,7 +156,7 @@ export default function Composer({ agents, config, initialDept, initialAgent, on
           placeholder="Describe the task for the team… (Ctrl+Enter to assign)"
           rows={compact ? 2 : 3}
           aria-label="Task description"
-          className="min-h-[4.5rem] resize-y bg-black/20 text-[0.85rem] leading-relaxed"
+          className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain bg-black/20 text-base leading-relaxed sm:text-[0.85rem]"
         />
         <Button
           onClick={() => void submit()}

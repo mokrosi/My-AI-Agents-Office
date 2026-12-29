@@ -1,0 +1,17 @@
+{
+  "name": "Coding Agents Office",
+  "short_name": "Agents Office",
+  "description": "Local virtual office for a team of coding AI agents.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0c12",
+  "theme_color": "#0a0c12",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
