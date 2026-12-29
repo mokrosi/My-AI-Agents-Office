@@ -1,0 +1,8 @@
+# Tasks: Skill-guided UI/UX review and polish
+
+- [x] 1. Update `src/styles.css`, `src/components/ui/input.tsx`, `src/components/ui/textarea.tsx`, `src/components/ui/button.tsx`, and `src/components/reui/badge.tsx` for unified field surfaces, contrast-compliant badges, readable badge/hint sizing, caret/underline base tokens, concentric card radii, and removal of side-stripe/glow-halo decoration.
+- [x] 2. Update `src/App.tsx` and `src/components/OfficeScene.tsx` to preserve `Composer` drafts across seat selection, auto-close the mobile sidebar on navigation, provide a collapsed rail expand control, meet 24px scene tag hit-area minimums, and support `Escape` to clear selection.
+- [x] 3. Update `src/components/Composer.tsx`, `src/components/RoutinesPanel.tsx`, and `src/components/ProjectsPanel.tsx` with semantic `<form>` submit validation, field labels, `aria-invalid`/`aria-describedby`, focus-on-error, 16px mobile inputs, `Intl.DateTimeFormat` schedule display, and multi-provider copy.
+- [x] 4. Polish `src/components/TaskBoard.tsx`, `src/components/Inspector.tsx`, `src/components/TeamPanel.tsx`, `src/components/ProvidersPanel.tsx`, `src/components/LivePanel.tsx`, `src/components/SkillsPanel.tsx`, and `src/components/BrainPanel.tsx` (`Active` task filter, `tabular-nums`, stable `role="status"` loading skeletons, and consistent card radii).
+- [x] 5. Add/update UI helper tests (`tests/format.test.ts`, `src/format.ts`) and run `npm run verify` (typecheck, vitest, check, `openspec validate --all --strict`, vite build).
+- [x] 6. Archive the OpenSpec change after verifying spec alignment and all checks pass.

@@ -22,7 +22,7 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
           <h2 className="text-base font-semibold tracking-tight text-foreground">The team</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">Click a seat to jump to it in the office.</p>
         </div>
-        <span className="text-xs text-muted-foreground">
+        <span className="tabular text-xs text-muted-foreground">
           {agents.length} seats · {DEPARTMENTS.length} pods · default {PROVIDERS[config.provider]?.shortLabel ?? 'Claude'}{' '}
           <span className="font-mono text-foreground/85">{modelLabel(config.model)}</span>
         </span>
@@ -32,7 +32,7 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
         return (
           <section key={dept.id} aria-label={`${departmentLabel(dept.id)} pod`}>
             <h3 className="mb-2.5 flex items-center gap-2 text-xs font-semibold tracking-[0.12em] uppercase" style={{ color: dept.color }}>
-              <span className="status-dot !h-2 !w-2" style={{ background: dept.color, boxShadow: `0 0 8px ${dept.color}` }} />
+              <span className="status-dot !h-2 !w-2" style={{ background: dept.color }} />
               {departmentLabel(dept.id)}
               <span className="font-medium tracking-normal text-muted-foreground normal-case">· {members.length} seats</span>
             </h3>

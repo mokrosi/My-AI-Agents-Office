@@ -92,7 +92,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
         </div>
         <button
           type="button"
-          className="inline-flex size-7 flex-none items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          className="inline-flex size-8 flex-none items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           onClick={onClose}
           aria-label="Close inspector"
         >
@@ -133,7 +133,12 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
       {brief && (
         <div>
           <div className="mb-1 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Standing brief</div>
-          <p className="max-h-44 overflow-y-auto overscroll-contain rounded-lg border border-border/60 bg-black/20 p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">
+          <p
+            tabIndex={0}
+            role="region"
+            aria-label="Standing brief"
+            className="max-h-44 overflow-y-auto overscroll-contain rounded-xl border border-border/60 bg-black/20 p-2.5 text-xs leading-relaxed whitespace-pre-wrap text-foreground/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
             {brief}
           </p>
         </div>
@@ -174,7 +179,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
               }}
               placeholder={`Default: ${modelLabel(editProvider.defaultModel)}`}
               aria-label="Seat model override"
-              className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
+              className="font-mono text-base md:text-xs"
             />
             <datalist id={`inspector-models-${agent.id}`}>
               {editProvider.models.map((m) => (
@@ -183,11 +188,13 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             </datalist>
           </label>
         </div>
-        <div className="mt-1.5 flex items-center gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => void save()} className="h-7 px-2.5 text-xs">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void save()} className="h-8 px-2.5 text-xs">
             {busy ? 'Saving…' : 'Save seat CLI'}
           </Button>
-          {saved && <span className="text-xs text-success-foreground">Saved to local overrides.</span>}
+          <span role="status" aria-live="polite" className="text-xs text-success-foreground">
+            {saved ? 'Saved to local overrides.' : ''}
+          </span>
         </div>
         {error && (
           <Alert variant="destructive" className="mt-2">
@@ -197,16 +204,13 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
       </div>
 
       <div>
-        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Tools &amp; model</div>
+        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Tools</div>
         <div className="flex flex-wrap gap-1.5">
           {agent.tools.map((t) => (
             <span key={t} className="chip">
               {t}
             </span>
           ))}
-          <span className="chip" data-model="true">
-            {effectiveProvider.shortLabel} · {modelLabel(effective.model)}
-          </span>
         </div>
       </div>
     </aside>

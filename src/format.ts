@@ -111,3 +111,12 @@ export function initials(name: string): string {
   const parts = agentDisplayName(name).split(' ');
   return parts.length > 1 ? `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase() : (parts[0]?.slice(0, 1) ?? '').toUpperCase();
 }
+
+export type TaskFilter = 'all' | 'active' | 'approval';
+
+/** Filters tasks for the task board so selection and counts stay aligned. */
+export function filterTasks<T extends { status: string }>(tasks: readonly T[], filter: TaskFilter): T[] {
+  if (filter === 'approval') return tasks.filter((t) => t.status === 'waiting_approval');
+  if (filter === 'active') return tasks.filter((t) => t.status === 'running' || t.status === 'queued' || t.status === 'scheduled');
+  return [...tasks];
+}

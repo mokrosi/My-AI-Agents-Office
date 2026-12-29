@@ -54,11 +54,13 @@ export default function ProvidersPanel({ providers, config }: Props) {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      {saved && !error && (
-        <Alert variant="success">
-          <AlertDescription>{saved} is now the office default provider.</AlertDescription>
-        </Alert>
-      )}
+      <div role="status" aria-live="polite">
+        {saved && !error && (
+          <Alert variant="success">
+            <AlertDescription>{saved} is now the office default provider.</AlertDescription>
+          </Alert>
+        )}
+      </div>
 
       <div className="grid gap-3 lg:grid-cols-2">
         {PROVIDER_LIST.map((def) => {
@@ -68,7 +70,7 @@ export default function ProvidersPanel({ providers, config }: Props) {
           return (
             <article
               key={def.id}
-              className="flex flex-col gap-3 rounded-lg border border-border/80 bg-white/[0.02] p-3.5"
+              className={`flex flex-col gap-3 rounded-xl border bg-white/[0.02] p-4 ${isDefault ? 'border-primary/40 bg-primary/[0.04]' : 'border-border/80'}`}
               data-default={isDefault || undefined}
             >
               <div className="flex items-start gap-3">

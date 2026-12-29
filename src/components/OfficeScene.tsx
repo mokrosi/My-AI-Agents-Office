@@ -581,10 +581,17 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     };
   }, [agentKey]);
 
+  const onSceneKeyDown = (e: React.KeyboardEvent): void => {
+    if (e.key === 'Escape' && selectedId) {
+      e.stopPropagation();
+      onSelect(null);
+    }
+  };
+
   return (
     <>
       <div ref={mountRef} className="stage-canvas" aria-hidden="true" />
-      <div className="stage-overlay">
+      <div className="stage-overlay" onKeyDown={onSceneKeyDown}>
         {POD_ZONES.map((zone: PodZone) => {
           const dept = DEPARTMENTS.find((d) => d.id === zone.id);
           const lead = seats.find((s) => s.dept.id === zone.id && s.agent.lead)?.agent;
@@ -645,13 +652,13 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
               <span
                 aria-hidden
                 title={provider.label}
-                style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', marginLeft: 2, background: provider.color, boxShadow: `0 0 6px ${provider.color}` }}
+                style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', marginInlineStart: 2, background: provider.color }}
               />
             </button>
           );
         })}
       </div>
-      <div className="stage-toolbar" role="toolbar" aria-label="Scene controls">
+      <div className="stage-toolbar" role="toolbar" aria-label="Scene controls" onKeyDown={onSceneKeyDown}>
         <button type="button" className="stage-tool-btn" onClick={() => apiRef.current?.zoom(1.2)} aria-label="Zoom in" title="Zoom in">
           <Plus size={14} />
         </button>

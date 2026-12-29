@@ -6,6 +6,7 @@ import { agentDisplayName } from '../format.ts';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import { Skeleton } from './ui/skeleton.tsx';
 
 interface Props {
   skills: SkillSummary[];
@@ -62,7 +63,7 @@ export default function SkillsPanel({ skills }: Props) {
           <h2 className="text-base font-semibold tracking-tight text-foreground">Skills</h2>
           <p className="mt-0.5 text-xs text-muted-foreground">How-to playbooks bound to seats or pods · brain skills override shipped ones.</p>
         </div>
-        <Badge variant="outline" radius="full" size="lg">
+        <Badge variant="outline" radius="full" size="lg" className="tabular">
           {skills.length} playbook{skills.length === 1 ? '' : 's'}
         </Badge>
       </div>
@@ -94,7 +95,10 @@ export default function SkillsPanel({ skills }: Props) {
           ))}
           {skills.length === 0 && <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">No skills found in skills/ or the brain.</div>}
         </div>
-        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4">
+        <div className="min-h-[320px] min-w-0 rounded-xl border border-border/70 bg-black/25 p-4" aria-busy={loading}>
+          <div role="status" aria-live="polite" className="sr-only">
+            {loading ? 'Loading playbook…' : ''}
+          </div>
           {error && (
             <Alert variant="destructive" className="mb-3">
               <AlertTitle>Could not load playbook</AlertTitle>
@@ -107,8 +111,11 @@ export default function SkillsPanel({ skills }: Props) {
             </Alert>
           )}
           {loading && (
-            <div className="text-sm text-muted-foreground" role="status">
-              Loading playbook…
+            <div className="flex flex-col gap-2.5" aria-hidden="true">
+              <Skeleton className="h-4 w-48" />
+              <Skeleton className="h-3.5 w-full max-w-[44ch]" />
+              <Skeleton className="h-3.5 w-full max-w-[52ch]" />
+              <Skeleton className="h-3.5 w-full max-w-[38ch]" />
             </div>
           )}
           {!loading && !error && selected && <pre className="markdown">{body}</pre>}
