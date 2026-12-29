@@ -1,27 +1,73 @@
-import type { Agent, AgentStatus, Task } from '../../shared/types.ts';
+import { useEffect, useState } from 'react';
+import type { Agent, AgentStatus, OfficeConfig, ProviderId, Task } from '../../shared/types.ts';
+import { PROVIDER_LIST, PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
+import { post } from '../api.ts';
 import { departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
 import Icon from './Icon.tsx';
+import { Alert, AlertDescription } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Input } from './ui/input.tsx';
 
 interface Props {
   agent: Agent | null;
+  config: OfficeConfig;
   status?: AgentStatus;
   task?: Task;
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }
 
-export default function Inspector({ agent, status, task, onOpenTask, onClose }: Props) {
-  if (!agent) return null;
+export default function Inspector({ agent, config, status, task, onOpenTask, onClose }: Props) {
+  const effective = agent ? resolveSeatProvider(agent, config) : null;
+  const [provider, setProvider] = useState<ProviderId>(effective?.provider ?? 'claude');
+  const [model, setModel] = useState(agent?.model ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!agent) return;
+    const res = resolveSeatProvider(agent, config);
+    setProvider(res.provider);
+    setModel(agent.model ?? '');
+    setError(null);
+    setSaved(false);
+    // Reset the form when the selected seat or its persisted provider/model changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agent?.id, agent?.provider, agent?.model, config.provider]);
+
+  if (!agent || !effective) return null;
   const brief = Array.isArray(agent.brief) ? agent.brief.join('\n') : (agent.brief ?? '');
   const st = status?.status ?? 'idle';
   const name = agentDisplayName(agent.name);
+  const effectiveProvider = PROVIDERS[effective.provider];
+  const editProvider = PROVIDERS[provider];
+
+  const save = async (): Promise<void> => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await post(`/api/agents/${encodeURIComponent(agent.id)}`, { provider, model: model.trim() });
+      setSaved(true);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <aside className="surface flex flex-col gap-4 p-4" aria-label={`${name} inspector`}>
       <div className="flex items-start gap-3">
-        <span className="avatar-badge" style={{ background: departmentColor(agent.department) }} aria-hidden>
+        <span
+          className="avatar-badge"
+          style={{ background: departmentColor(agent.department), boxShadow: `inset 0 -3px 0 ${effectiveProvider.color}` }}
+          aria-hidden
+        >
           {initials(agent.name)}
         </span>
         <div className="min-w-0 flex-1">
@@ -38,6 +84,18 @@ export default function Inspector({ agent, status, task, onOpenTask, onClose }: 
           <div className="mt-1 inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <span className="status-dot !h-2 !w-2" style={{ background: departmentColor(agent.department) }} />
             {departmentLabel(agent.department)} pod
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+            <span
+              className="inline-block size-2 rounded-full"
+              style={{ background: effectiveProvider.color, boxShadow: `0 0 6px ${effectiveProvider.color}` }}
+              aria-hidden
+            />
+            <span className="font-medium text-foreground/85">
+              {effectiveProvider.label} · {effectiveProvider.character}
+            </span>
+            <span aria-hidden>·</span>
+            <span className="font-mono">{modelLabel(effective.model)}</span>
           </div>
         </div>
         <button
@@ -90,6 +148,63 @@ export default function Inspector({ agent, status, task, onOpenTask, onClose }: 
       )}
 
       <div>
+        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Linked CLI</div>
+        <div className="grid gap-2 sm:grid-cols-[9.5rem_minmax(0,1fr)]">
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Provider</span>
+            <select
+              className="select-field"
+              value={provider}
+              onChange={(e) => {
+                const next = e.target.value as ProviderId;
+                setProvider(next);
+                if (next === 'claude' && model && !['sonnet', 'opus', 'fable'].includes(model)) setModel('');
+                if (next !== 'claude' && ['sonnet', 'opus', 'fable'].includes(model)) setModel('');
+                setSaved(false);
+              }}
+              aria-label="Seat provider"
+            >
+              {PROVIDER_LIST.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Model override</span>
+            <Input
+              list={`inspector-models-${agent.id}`}
+              value={model}
+              onChange={(e) => {
+                setModel(e.target.value);
+                setSaved(false);
+              }}
+              placeholder={`Default: ${modelLabel(editProvider.defaultModel)}`}
+              aria-label="Seat model override"
+              className="h-9 bg-input/30 font-mono text-base sm:h-8 sm:text-xs"
+            />
+            <datalist id={`inspector-models-${agent.id}`}>
+              {editProvider.models.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+        </div>
+        <div className="mt-1.5 flex items-center gap-2">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void save()} className="h-7 px-2.5 text-xs">
+            {busy ? 'Saving…' : 'Save seat CLI'}
+          </Button>
+          {saved && <span className="text-xs text-success-foreground">Saved to local overrides.</span>}
+        </div>
+        {error && (
+          <Alert variant="destructive" className="mt-2">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+      </div>
+
+      <div>
         <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Tools &amp; model</div>
         <div className="flex flex-wrap gap-1.5">
           {agent.tools.map((t) => (
@@ -98,7 +213,7 @@ export default function Inspector({ agent, status, task, onOpenTask, onClose }: 
             </span>
           ))}
           <span className="chip" data-model="true">
-            {agent.model ?? 'office default'}
+            {effectiveProvider.shortLabel} · {modelLabel(effective.model)}
           </span>
         </div>
       </div>

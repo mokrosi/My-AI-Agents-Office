@@ -1,9 +1,9 @@
 # Coding Agents Office
 
-A virtual office for a **coding AI agent team**. It runs Claude Code agents on your git
-repositories, shows them working in an isometric 3D office, visualizes your own Claude Code
-terminal sessions live, and keeps risky actions — push, pull request, merge, deploy — behind an
-owner approval gate.
+A virtual office for a **coding AI agent team**. It links local coding-agent CLIs — Claude Code,
+Codex, OpenCode, Cursor Agent and Agy (Antigravity) — to seats in an isometric 3D office, runs
+tasks on your git repositories, visualizes Claude Code terminal sessions live, and keeps risky
+actions — push, pull request, merge, deploy — behind an owner approval gate.
 
 This repository is a lean TypeScript rewrite of a business-oriented agents office: business pods
 (sales, marketing, finance, email/CRM connectors) are gone. The team is now five software
@@ -17,17 +17,25 @@ Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpe
 - **5 pods · 22 seats** — Tech Lead, Backend, Frontend, Fullstack, QA Lead, Unit Tests, E2E,
   Performance, Review Lead, Reviewer, Security, Accessibility, DevOps Lead, CI/CD, Release, SRE,
   Infra, Maintenance Lead, Dependencies, Refactor, Docs and Bug Triage.
-- **Real coding runs** — launches `claude -p` with stream-json output against a configured git
-  repository, in the repo itself, with the engineering brain mounted via `--add-dir`.
-- **Task orchestration** — assign a task to a pod/seat, optionally schedule it for later, or run a
-  **team** task: the pod lead plans, specialists execute sequentially, the lead synthesizes.
-- **Approval gate** — agents edit files, run tests and commit on a feature branch. They cannot
-  push, open/merge pull requests or publish: those tools are excluded from the allowlist. The
-  server pushes the branch and opens a PR only after you click **Approve**. **Reject** leaves the
-  remote untouched.
+- **Five linked coding CLIs** — Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`),
+  Cursor Agent (`cursor-agent`) and Agy (`agy`). Each provider has its own character, colour and
+  default model; availability and version are probed locally from each CLI's `--version` output.
+- **Real coding runs** — each seat runs through its linked provider CLI against a configured git
+  repository, in the repo itself, using the provider's JSON/stream output and the engineering
+  brain (mounted via `--add-dir` for Claude Code or embedded in the combined prompt elsewhere).
+- **Task orchestration** — assign a task to a pod/seat with optional provider/model overrides,
+  schedule it for later, or run a **team** task: the pod lead plans, specialists execute
+  sequentially, the lead synthesizes. Provider resolution is task override → seat → office
+  default → provider default.
+- **Approval gate** — agents edit files, run tests and commit on a feature branch. They are
+  instructed never to push, open/merge pull requests or publish; Claude Code also has those tools
+  excluded from its allowlist and Codex runs in a workspace-write sandbox. Only the server's
+  approval action pushes the branch and opens a PR, and only after you click **Approve**.
+  **Reject** leaves the remote untouched.
 - **Live session tracking** — a small Claude Code hook relays terminal session events to the
-  office, so external `claude` sessions and office-launched runs appear together with status,
-  current tool, prompt and tool history. Office-launched runs are tracked even without hooks.
+  office, so external `claude` sessions and office-launched runs from every provider appear
+  together with provider, model, status, current tool, prompt and tool history. Office-launched
+  runs are tracked even without hooks.
 - **Routines** — recurring engineering work scheduled in `routines.json` (daily, weekdays, weekly,
   hourly windows, every N minutes), validated, pauseable, runnable on demand and hot-reloaded when
   the file changes.
@@ -37,22 +45,25 @@ Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpe
   `office.config.local.json`.
 - **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: one warm wood-floor office
   with cut-away walls, sunset windows, door, whiteboard, clock, coffee bar, server rack, plants, a
-  meeting nook and five colour-coded pod rugs holding 22 desks. Procedural **Clawd** characters
-  (clay body, four stubby legs, arm nubs, slit eyes, lead crown) play per-status animations —
-  idle breathing and blinks, thinking sway with dots, working typing with monitor glow, waiting
-  hops with an exclamation mark, error shakes. Orbit, zoom, reset view, hover for names,
-  click-to-inspect, and keyboard-focusable seat and pod tags projected over the canvas.
+  meeting nook and five colour-coded pod rugs holding 22 desks. Each provider has a distinct
+  procedural character — Claude **Clawd**, Codex **Forge**, OpenCode **Nomad**, Cursor **Pointer**
+  and Agy **Orbit** — with pod-colour accents and per-status animations (idle breathing and
+  blinks, thinking sway with dots, working typing with monitor glow, waiting hops with an
+  exclamation mark, error shakes). Orbit, zoom, reset view, hover for names, click-to-inspect, and
+  keyboard-focusable seat and pod tags projected over the canvas.
 - **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs,
-  status badges for model/hooks/connection, approval count), ReUI alerts and badges, loading
-  skeletons, reduced-motion support, skip link and a compact floor guide/inspector side panel.
+  status badges for provider/model/hooks/connection, approval count), ReUI alerts and badges,
+  loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
+  panel. The Providers tab shows each CLI's status, version and login hint, and sets the office
+  default provider; the Inspector overrides a seat's linked provider/model.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
 
 ## Architecture
 
 ```text
 ┌──────────────────────── Browser (React + TS + Vite + three.js) ────────────────────────┐
-│ Isometric scene · Task board · Composer · Team · Live · Routines · Skills · Brain      │
-│ Projects · Inspector                                                                     │
+│ Isometric scene · Task board · Composer · Team · Providers · Live · Routines · Skills   │
+│ Brain · Projects · Inspector                                                             │
 └───────────────────────────────▲──────────────────────────────┬──────────────────────────┘
                                 │ WebSocket: full OfficeState  │ REST /api/*
                                 │ (debounced broadcasts)       │
@@ -62,27 +73,35 @@ Specs and design records follow [OpenSpec](https://github.com/Fission-AI/OpenSpe
 │  TaskStore (server/tasks.ts)        LiveTracker (server/live.ts)                         │
 │   queue · team flow · approval       hook events + office runs → live sessions           │
 │                                                                                          │
-│  ClaudeRunner (server/runner.ts)    config · roster · brain · skills · routines          │
-│   claude -p stream-json              loaders, validators, JSON persistence                │
+│  ProviderRunner (server/runner.ts)  config · roster · brain · skills · routines          │
+│   stream-json adapters per CLI       loaders, validators, JSON persistence                │
+│  server/providers.ts --version probe                                                     │
 └───────────────┬───────────────────────────────┬──────────────────────────────────────────┘
                 │ spawn                         │ spawn only after owner approval
                 ▼                               ▼
-      claude (Claude Code CLI)          git push -u origin <branch> · gh pr create
-      cwd = project repo                 cwd = project repo
+   claude · codex · opencode ·             git push -u origin <branch> · gh pr create
+   cursor-agent · agy                      cwd = project repo
+   cwd = project repo
 ```
 
-- **Shared types:** `shared/types.ts` is the single source of truth for both sides.
+- **Shared types:** `shared/types.ts` is the single source of truth for both sides, and
+  `shared/providers.ts` is the shared provider catalogue (ids, commands, characters, colours,
+  default models and model validation).
 - **Persistence:** JSON files under `data/` (`tasks.json`, `routines.json`) and
   `office.config.local.json`; all are git-ignored.
-- **No database, no Electron, no Python** — just Node 22+, the Claude Code CLI and `git`/`gh`.
+- **No database, no Electron, no Python** — just Node 22+, the installed provider CLIs and
+  `git`/`gh`.
 
 More detail: [`docs/architecture.md`](docs/architecture.md).
 
 ## Requirements
 
 - **Node.js ≥ 22.20.0** (required by the OpenSpec CLI and Vite 7).
-- **[Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code)** (`claude`) on `PATH`,
-  authenticated with your own account. The office spawns it for every agent run.
+- **At least one linked coding-agent CLI on `PATH`**, authenticated with your own account:
+  [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`), Codex (`codex`),
+  OpenCode (`opencode`), Cursor Agent (`cursor-agent`) and/or Agy (`agy`). The shipped roster
+  assigns seats across all five; install or link the providers you want to run. Missing CLIs are
+  reported as unavailable in the Providers tab without breaking startup.
 - **`git`** on `PATH`; a GitHub CLI (`gh`) login is needed for automatic PR creation on approval.
 - Linux or macOS (the hook installer edits `~/.claude/settings.json`).
 
@@ -127,22 +146,34 @@ npm run dev          # http://127.0.0.1:5173
 ## How work flows
 
 1. **Create a task** (`POST /api/tasks` or the composer). Choose pod, optional seat within that pod,
-   project, optional team mode and optional schedule time. Without a seat, the pod lead runs it.
+   project, optional provider/model override, optional team mode and optional schedule time.
+   Without a seat, the pod lead runs it. The task records the resolved provider and model.
 2. **Task queue** — queued tasks run one at a time. The agent gets a system prompt with its role,
    standing brief, engineering handbook excerpts, bound skills, owner rules and the hard rule:
    never push, open a PR, merge or deploy — work on a feature branch and commit locally.
-3. **Run** — `ClaudeRunner` spawns:
+3. **Run** — `ProviderRunner` spawns the resolved provider in the project directory:
 
    ```text
-   claude -p --output-format stream-json --verbose --model <model>
-     --permission-mode acceptEdits --add-dir <brain>
-     --append-system-prompt <system prompt> --allowedTools <allowlist>
+   Claude      claude -p --output-format stream-json --verbose --model <model>
+                 --permission-mode acceptEdits --add-dir <brain>
+                 --append-system-prompt <prompt> --allowedTools <allowlist>
+   Codex       codex exec --json --skip-git-repo-check -C <cwd> -s workspace-write
+                 -c approval_policy="never" [-m <model>] [--effort <effort>]
+   OpenCode    opencode run --format json --auto [--model <model>] <combined prompt>
+   Cursor      cursor-agent -p --output-format stream-json --trust --workspace <cwd>
+                 --force [--model <model>] <combined prompt>
+   Agy         agy --output-format stream-json --mode accept-edits --sandbox
+                 [--model <model>] [--effort <effort>] --print=<combined prompt>
    ```
 
-   `stream-json` lines become task logs (`text`, `tool`, `result`, `error`), session ids and cost.
-   The allowlist covers file reading/editing, local git commands, test/package managers, compilers
-   and read-only `gh pr`/`gh run` inspection. It deliberately excludes `git push`, `gh pr create`,
-   `gh pr merge` and publishing.
+   Provider stream events become normalized task logs (`text`, `tool`, `result`, `error`),
+   session ids, text output and cost when the CLI reports it. Claude's allowlist covers file
+   reading/editing, local git commands, test/package managers, compilers and read-only
+   `gh pr`/`gh run` inspection; it deliberately excludes `git push`, `gh pr create`,
+   `gh pr merge` and publishing. Other providers receive the same operating rules in the prompt,
+   Codex stays in workspace-write sandbox mode, and no provider receives a dangerous
+   full-access or permission-skipping flag. A CLI that is not installed fails the task with a
+   clear message.
 4. **Approval gate** — after a successful run the server inspects the repo:
    - commits on a branch other than the default branch → `waiting_approval` with the branch name;
    - uncommitted changes → `waiting_approval` explaining what was left dirty (approving closes it
@@ -171,9 +202,11 @@ project working tree.
 | DevOps | DevOps Lead | CI/CD, Release, SRE, Infra |
 | Maintenance | Maintenance Lead | Dependencies, Refactor, Docs, Bug Triage |
 
-The roster lives in `office.agents.json`. Local customisation goes in `office.agents.local.json`
-with entries `{ "id": "<seat id>", "name"?, "role"?, "does"?, "brief"?, "tools"?, "model"?, "effort"? }`;
-`id`, `department` and `lead` cannot be changed locally so pod ownership stays valid.
+The roster lives in `office.agents.json` and links seats across all five providers (Claude 5,
+Codex 5, OpenCode 4, Cursor 4, Agy 4). Local customisation goes in `office.agents.local.json`
+with entries `{ "id": "<seat id>", "name"?, "role"?, "does"?, "brief"?, "tools"?, "provider"?, "model"?, "effort"? }`;
+`id`, `department` and `lead` cannot be changed locally so pod ownership stays valid. You can
+also select a provider/model for a seat in the Inspector (`POST /api/agents/:id`).
 
 ## Routines
 
@@ -231,18 +264,20 @@ Schedule kinds: `daily` (`at`), `weekdays` (`at`), `weekly` (`days` + `at`), `ho
 
 ## Live sessions
 
-The Live tab shows Claude Code activity in real time:
+The Live tab shows activity from office runs and Claude Code terminals in real time:
 
-- **Terminal sessions** come from the hook (`hooks/coding-office-hook.mjs`), installed with
-  `npm run hooks:install`. The hook posts raw Claude Code hook JSON to
+- **Terminal sessions** come from the Claude Code hook (`hooks/coding-office-hook.mjs`), installed
+  with `npm run hooks:install`. The hook posts raw Claude Code hook JSON to
   `POST /api/hooks/event` and always exits 0 quickly so a stopped office never blocks Claude Code.
   Hooked events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
   `PostToolUseFailure`, `Stop`, `StopFailure`, `Notification`, `PermissionRequest`,
   `PermissionDenied`, `SubagentStart`, `SubagentStop`, `SessionEnd`.
-- **Office runs** are registered automatically with source `office` and finished when the agent
-  process exits. They set `CO_OFFICE_RUN=1` so the hook script ignores their own events.
-- Each session keeps status (`idle`, `working`, `waiting`, `ended`), project, cwd, model, last
-  prompt, current tool and the last 40 tool uses. Ended sessions ignore further events.
+- **Office runs** from every provider are registered automatically with source `office`, the
+  resolved provider and model, and finished when the agent process exits. They set
+  `CO_OFFICE_RUN=1` so the Claude Code hook ignores their own events.
+- Each session keeps status (`idle`, `working`, `waiting`, `ended`), provider, project, cwd,
+  model, last prompt, current tool and the last 40 tool uses. Ended sessions ignore further
+  events.
 
 ## Configuration
 
@@ -250,14 +285,15 @@ Configuration layers, lowest to highest precedence:
 
 1. `office.config.json` (shipped defaults)
 2. `office.config.local.json` (git-ignored local overrides; Projects UI writes `projects` here)
-3. Environment variables: `PORT`, `CO_NAME`, `CO_MODEL`
+3. Environment variables: `PORT`, `CO_NAME`, `CO_PROVIDER`, `CO_MODEL`
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `name` | `Coding Agents Office` | Display name |
 | `brain` | `./brain` | Brain directory, relative to repo root |
 | `port` | `4520` | HTTP/WS port (bound to `127.0.0.1`) |
-| `model` | `sonnet` | `sonnet`, `opus` or `fable` |
+| `provider` | `claude` | Default provider: `claude`, `codex`, `opencode`, `cursor` or `agy` |
+| `model` | `sonnet` | Default model for the selected provider. Claude accepts `sonnet`, `opus` or `fable`; other providers accept an explicit model string or empty for the CLI default |
 | `projects` | `[]` | `{ id, name, path, defaultBranch? }` — git repo path relative to repo root or absolute |
 | `approval.push` | `true` | Whether approval pushes the branch |
 | `approval.pullRequest` | `true` | Whether approval opens a PR via `gh` |
@@ -268,6 +304,19 @@ Configuration layers, lowest to highest precedence:
 
 Other environment variables: `CO_BIN` (Claude CLI binary, default `claude`),
 `CODING_OFFICE_URL` (hook relay target), `CLAUDE_CONFIG_DIR` (hooks installer target).
+Unknown `CO_PROVIDER` values and invalid `CO_MODEL` values for the selected provider are ignored.
+
+Provider and model can also be changed at runtime:
+
+- **Providers tab** — set the office default provider (`POST /api/providers/default`, persisted to
+  `office.config.local.json`). The panel shows each CLI's command, availability, detected version,
+  default model, model suggestions and login hint.
+- **Inspector** — link a seat to another provider and optional model override
+  (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
+- **Composer** — override provider and/or model for a single task (`POST /api/tasks`).
+
+Credentials stay in each CLI's own login/config; the office never reads, stores or prints them.
+Resolution order is task override → seat override → office default → provider default.
 
 ## OpenSpec
 
@@ -333,18 +382,20 @@ or merging a PR, and record the result in the PR checklist. No hosted CI workflo
 ## Project structure
 
 ```text
-server/           Node HTTP+WS server, config, roster, brain, skills, routines, runner, live, tasks
+server/           Node HTTP+WS server, config, roster, brain, skills, routines, runner, providers, live, tasks
 shared/types.ts   Shared TypeScript domain types
+shared/providers.ts  Provider catalogue, character metadata and model validation
 src/              React + Vite frontend (ReUI/shadcn shell, panels, office scene)
 src/components/ui/    shadcn components (base-nova / Base UI)
 src/components/reui/  ReUI components (Alert, Badge, Frame)
 src/office/           Room layout, procedural textures and the isometric room builder
-src/components/Clawd.ts  Procedural Three.js Clawd rig
+src/components/Clawd.ts  Procedural Three.js Clawd rig (Claude)
+src/components/characters.ts  Provider character selector (Clawd, Forge, Nomad, Pointer, Orbit)
 hooks/            Claude Code hook relay (coding-office-hook.mjs)
 scripts/          Hook installer/uninstaller
 brain/            Engineering handbook notes (markdown + wiki links)
 skills/           Shipped skill playbooks (SKILL.md)
-tests/            Vitest suites (config, roster, skills, routines, live, runner, tasks, hooks)
+tests/            Vitest suites (config, roster, skills, routines, live, runner, providers, provider-runner, tasks, hooks)
 openspec/         OpenSpec specs, config.yaml, changes and archive
 vendor/           Read-only reference snapshots without .git: openspec, better-ui, impeccable, ClaudeAnimationBase
 docs/             Architecture, OpenSpec workflow and credits/licenses docs
@@ -358,9 +409,12 @@ office.config.json Default office configuration
 
 - The server binds to `127.0.0.1` by default and has no authentication; do not expose it to
   untrusted networks.
-- Agent runs execute on your machine under your Claude Code login with file edit permissions.
-  Use dedicated git repositories and review diffs before approving pushes/PRs.
+- Agent runs execute on your machine under each linked provider's CLI login with file editing
+  allowed in the project directory. Use dedicated git repositories and review diffs before
+  approving pushes/PRs.
 - Never commit `data/`, `office.config.local.json`, `office.agents.local.json` or secrets.
+  Provider credentials remain owned by each CLI (for example `~/.claude`, `~/.codex`,
+  `~/.config/opencode`, Cursor and Agy login stores).
 - Automatic PR creation uses your local `gh` authentication; leave `approval.pullRequest` false to
   push branches without opening PRs.
 

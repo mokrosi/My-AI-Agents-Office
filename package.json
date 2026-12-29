@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A virtual office for a coding AI agent team — runs Claude Code agents on your git projects and visualizes live Claude Code sessions.",
+  "description": "A virtual office for a coding AI agent team — links Claude Code, Codex, OpenCode, Cursor Agent and Agy seats to your git projects and visualizes runs live.",
   "license": "MIT",
   "engines": {
     "node": ">=22.20.0"

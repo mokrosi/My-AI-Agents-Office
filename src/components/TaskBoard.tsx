@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentColor } from '../departments.ts';
+import { PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import {
   agentDisplayName,
   approvalActionLabel,
@@ -46,6 +47,14 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   const projectName = (id: string | null | undefined): string => {
     if (!id) return 'Default project';
     return config.projects.find((p) => p.id === id)?.name ?? id;
+  };
+
+  const providerModel = (task: Task): { providerId: keyof typeof PROVIDERS; label: string; color: string; model: string } => {
+    const agent = agents.find((a) => a.id === task.agent);
+    const resolved = resolveSeatProvider(agent, config);
+    const providerId = task.provider ?? resolved.provider;
+    const provider = PROVIDERS[providerId] ?? PROVIDERS.claude;
+    return { providerId, label: provider.shortLabel, color: provider.color, model: task.model ?? resolved.model };
   };
 
   const act = async (id: string, action: 'approve' | 'reject' | 'cancel'): Promise<void> => {
@@ -95,7 +104,7 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 <span className="min-w-0 flex-1">
                   <span className="block text-[0.8rem] leading-snug font-medium text-foreground">{t.title}</span>
                   <span className="mt-1 block text-xs text-muted-foreground">
-                    {agentName(agents, t.agent)} · {taskSourceLabel(t.source)}
+                    {agentName(agents, t.agent)} · {providerModel(t).label} · {taskSourceLabel(t.source)}
                     {t.projectId ? ` · ${projectName(t.projectId)}` : ''}
                     {t.team ? ' · team' : ''} · {timeAgo(t.createdAt, now)}
                     {t.costUsd !== undefined ? ` · $${t.costUsd.toFixed(3)}` : ''}
@@ -123,6 +132,16 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                     {statusLabel(selected.status)}
                   </Badge>
                   <span>{agentName(agents, selected.agent)}</span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="inline-block size-2 rounded-full"
+                      style={{ background: providerModel(selected).color }}
+                      aria-hidden
+                    />
+                    {PROVIDERS[providerModel(selected).providerId].label}
+                    <span className="font-mono">{modelLabel(providerModel(selected).model)}</span>
+                  </span>
                   <span>·</span>
                   <span>{taskSourceLabel(selected.source)}</span>
                   <span>·</span>

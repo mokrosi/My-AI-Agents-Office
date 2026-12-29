@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DEPARTMENT_IDS, DEPARTMENTS, deptAgents, leadOf, loadRoster, validateRoster } from '../server/roster.ts';
 import { ROOT } from '../server/config.ts';
+import { PROVIDER_IDS } from '../shared/providers.ts';
 import type { Agent } from '../shared/types.ts';
 
 function agent(over: Partial<Agent> = {}): Agent {
@@ -27,6 +28,12 @@ describe('shipped roster', () => {
     }
   });
 
+  it('assigns every supported provider to at least one seat', () => {
+    for (const provider of PROVIDER_IDS) {
+      expect(roster.agents.some((a) => a.provider === provider), provider).toBe(true);
+    }
+  });
+
   it('has unique ids and no leftover business departments', () => {
     const ids = roster.agents.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
@@ -45,6 +52,15 @@ describe('validateRoster', () => {
     expect(validateRoster([agent({ id: 'dev' })]).some((p) => p.includes('exactly one lead'))).toBe(true);
     const twoLeads = [agent({ id: 'l1', lead: true }), agent({ id: 'l2', lead: true })];
     expect(validateRoster(twoLeads).some((p) => p.includes('found 2'))).toBe(true);
+  });
+
+  it('flags unknown providers and provider/model mismatches', () => {
+    const badProvider = validateRoster([agent({ provider: 'nope' as never })]);
+    expect(badProvider.some((p) => p.includes('unknown provider'))).toBe(true);
+    const badModel = validateRoster([agent({ provider: 'codex', model: 'sonnet' })]);
+    expect(badModel.some((p) => p.includes('unknown model'))).toBe(true);
+    const okModel = validateRoster([agent({ provider: 'cursor', model: 'auto' })]);
+    expect(okModel.some((p) => p.includes('unknown model'))).toBe(false);
   });
 
   it('flags duplicates, bad ids, empty departments and oversized briefs', () => {
@@ -75,6 +91,18 @@ describe('local overrides', () => {
     expect(dev.department).toBe('review');
     expect(dev.lead).toBe(false);
     expect(roster.customised).toBe(1);
+    expect(roster.problems).toEqual([]);
+  });
+
+  it('overlays provider and model overrides from the local file', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'co-roster-'));
+    fs.copyFileSync(path.join(ROOT, 'office.agents.json'), path.join(root, 'office.agents.json'));
+    fs.writeFileSync(
+      path.join(root, 'office.agents.local.json'),
+      JSON.stringify({ agents: [{ id: 'reviewer', provider: 'cursor', model: 'auto' }] }),
+    );
+    const roster = loadRoster(root, path.join(root, 'brain'));
+    expect(roster.agents.find((a) => a.id === 'reviewer')).toMatchObject({ provider: 'cursor', model: 'auto' });
     expect(roster.problems).toEqual([]);
   });
 });

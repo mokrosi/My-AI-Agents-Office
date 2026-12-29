@@ -6,6 +6,8 @@ import { loadRoster, DEPARTMENTS, deptAgents } from './roster.ts';
 import { loadBrain } from './brain.ts';
 import { loadSkills } from './skills.ts';
 import { loadRoutines, validateRoutines } from './routines.ts';
+import { probeProviders } from './providers.ts';
+import { PROVIDERS } from '../shared/providers.ts';
 
 export function hooksInstalled(): boolean {
   const dir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
@@ -26,10 +28,14 @@ function main(): void {
   const routineProblems = validateRoutines(routines, roster.agents);
   const problems: string[] = [];
 
-  console.log(`Office: ${config.name}  ·  brain: ${config.brain}  ·  port ${config.port}  ·  model ${config.model}`);
+  console.log(`Office: ${config.name}  ·  brain: ${config.brain}  ·  port ${config.port}  ·  default ${config.provider}${config.model ? ` / ${config.model}` : ''}`);
   console.log(`Roster: ${roster.agents.length} seats in ${DEPARTMENTS.length} pods`);
   for (const dept of DEPARTMENTS) {
-    console.log(`  ${dept.label.padEnd(12)} ${deptAgents(roster.agents, dept.id).map((a) => `${a.name}${a.lead ? '*' : ''}`).join(', ')}`);
+    console.log(`  ${dept.label.padEnd(12)} ${deptAgents(roster.agents, dept.id).map((a) => `${a.name}${a.lead ? '*' : ''}${a.provider ? ` [${PROVIDERS[a.provider].shortLabel}]` : ''}`).join(', ')}`);
+  }
+  console.log('Providers:');
+  for (const p of probeProviders()) {
+    console.log(`  ${PROVIDERS[p.id].label.padEnd(20)} ${p.command.padEnd(14)} ${p.available ? `available${p.version ? ` (${p.version})` : ''}` : 'NOT INSTALLED'}`);
   }
   problems.push(...roster.problems);
   console.log(`Brain: ${brain.notes.length} notes, ${brain.links.length} links`);

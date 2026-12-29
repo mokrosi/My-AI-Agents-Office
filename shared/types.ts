@@ -1,8 +1,18 @@
 // Shared types between the server and the React frontend.
 
 export type DepartmentId = 'engineering' | 'quality' | 'review' | 'devops' | 'maintenance';
-export type ModelId = 'sonnet' | 'opus' | 'fable';
+export type ProviderId = 'claude' | 'codex' | 'opencode' | 'cursor' | 'agy';
+export type ClaudeModelId = 'sonnet' | 'opus' | 'fable';
+/** Provider-specific model id (Claude aliases or any CLI model string); empty means CLI default. */
+export type ModelId = string;
 export type EffortId = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export interface ProviderStatus {
+  id: ProviderId;
+  command: string;
+  available: boolean;
+  version?: string;
+}
 
 export interface Department {
   id: DepartmentId;
@@ -19,6 +29,7 @@ export interface Agent {
   does: string;
   tools: string[];
   brief?: string | string[];
+  provider?: ProviderId;
   model?: ModelId;
   effort?: EffortId;
 }
@@ -47,6 +58,7 @@ export interface OfficeConfig {
   name: string;
   brain: string;
   port: number;
+  provider: ProviderId;
   model: ModelId;
   projects: Project[];
   approval: ApprovalConfig;
@@ -76,6 +88,7 @@ export interface Routine {
   when: RoutineWhen;
   needsOk?: boolean;
   paused?: boolean;
+  provider?: ProviderId;
   model?: ModelId;
   team?: boolean;
   projectId?: string;
@@ -123,6 +136,8 @@ export interface Task {
   source: 'user' | 'routine' | 'chat' | 'schedule';
   routineId?: string;
   needsOk?: boolean;
+  provider?: ProviderId;
+  model?: ModelId;
   at?: number;
   createdAt: number;
   startedAt?: number;
@@ -161,6 +176,7 @@ export interface LiveSession {
   project: string;
   cwd: string;
   status: LiveSessionStatus;
+  provider?: ProviderId;
   currentTool?: string;
   lastPrompt?: string;
   model?: string;
@@ -215,6 +231,7 @@ export interface HookEventPayload {
 
 export interface OfficeState {
   config: OfficeConfig;
+  providers: ProviderStatus[];
   roster: { agents: Agent[]; problems: string[] };
   tasks: Task[];
   routines: Routine[];

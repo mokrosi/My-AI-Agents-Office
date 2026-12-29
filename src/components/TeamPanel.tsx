@@ -1,5 +1,6 @@
 import type { Agent, AgentStatus, OfficeConfig } from '../../shared/types.ts';
 import { departmentColor, departmentLabel, DEPARTMENTS } from '../departments.ts';
+import { PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
 import Icon from './Icon.tsx';
 import { Badge } from './reui/badge.tsx';
@@ -21,7 +22,8 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
           <p className="mt-0.5 text-xs text-muted-foreground">Click a seat to jump to it in the office.</p>
         </div>
         <span className="text-xs text-muted-foreground">
-          {agents.length} seats · {DEPARTMENTS.length} pods · default model <span className="font-mono text-foreground/85">{config.model}</span>
+          {agents.length} seats · {DEPARTMENTS.length} pods · default {PROVIDERS[config.provider]?.shortLabel ?? 'Claude'}{' '}
+          <span className="font-mono text-foreground/85">{modelLabel(config.model)}</span>
         </span>
       </div>
       {DEPARTMENTS.map((dept) => {
@@ -37,6 +39,8 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
               {members.map((a) => {
                 const st = statuses[a.id];
                 const status = st?.status ?? 'idle';
+                const { provider: providerId, model } = resolveSeatProvider(a, config);
+                const provider = PROVIDERS[providerId];
                 return (
                   <button
                     key={a.id}
@@ -60,6 +64,16 @@ export default function TeamPanel({ agents, statuses, config, selectedId, onSele
                           )}
                         </div>
                         <div className="mt-0.5 text-xs text-muted-foreground">{a.role}</div>
+                        <div className="mt-1 inline-flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span
+                            className="inline-block size-2 rounded-full"
+                            style={{ background: provider.color, boxShadow: `0 0 6px ${provider.color}` }}
+                            aria-hidden
+                          />
+                          <span className="font-medium text-foreground/85">{provider.label}</span>
+                          <span aria-hidden>·</span>
+                          <span className="font-mono">{modelLabel(model)}</span>
+                        </div>
                       </div>
                       <Badge variant={statusBadgeVariant(status)} size="sm" radius="full" className="shrink-0">
                         <span className="status-dot !h-1.5 !w-1.5" data-status={status} />

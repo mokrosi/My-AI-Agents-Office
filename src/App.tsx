@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { Agent, AgentStatus, DepartmentId, OfficeState, WsMessage } from '../shared/types.ts';
+import { PROVIDER_LIST, PROVIDERS, modelLabel } from '../shared/providers.ts';
 import { api } from './api.ts';
 import OfficeScene from './components/OfficeScene.tsx';
 import Composer from './components/Composer.tsx';
 import Inspector from './components/Inspector.tsx';
 import TaskBoard from './components/TaskBoard.tsx';
 import TeamPanel from './components/TeamPanel.tsx';
+import ProvidersPanel from './components/ProvidersPanel.tsx';
 import LivePanel from './components/LivePanel.tsx';
 import RoutinesPanel from './components/RoutinesPanel.tsx';
 import SkillsPanel from './components/SkillsPanel.tsx';
@@ -37,7 +39,7 @@ import { DEPARTMENTS, departmentColor, departmentLabel } from './departments.ts'
 import { agentDisplayName, statusLabel } from './format.ts';
 import { useNow } from './useNow.ts';
 
-type Tab = 'office' | 'tasks' | 'team' | 'live' | 'routines' | 'skills' | 'brain' | 'projects';
+type Tab = 'office' | 'tasks' | 'team' | 'providers' | 'live' | 'routines' | 'skills' | 'brain' | 'projects';
 
 const TABS: { id: Tab; label: string; icon: IconName; title: string; description: string }[] = [
   {
@@ -62,11 +64,18 @@ const TABS: { id: Tab; label: string; icon: IconName; title: string; description
     description: '22 seats across five engineering pods — who does what.',
   },
   {
+    id: 'providers',
+    label: 'Providers',
+    icon: 'providers',
+    title: 'Providers',
+    description: 'Linked coding-agent CLIs, their availability and the office default.',
+  },
+  {
     id: 'live',
     label: 'Live',
     icon: 'live',
     title: 'Live sessions',
-    description: 'Claude Code terminals and office runs tracked in real time.',
+    description: 'Claude Code terminals and office runs from all providers tracked in real time.',
   },
   {
     id: 'routines',
@@ -145,8 +154,12 @@ function SidebarStatus({ state, connected }: { state: OfficeState | null; connec
       </div>
       <div className="flex flex-col gap-1 text-muted-foreground">
         <div className={row}>
+          <span>Provider</span>
+          <span className="text-sidebar-foreground">{state ? PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider : '—'}</span>
+        </div>
+        <div className={row}>
           <span>Model</span>
-          <span className="font-mono text-xs text-sidebar-foreground">{state?.config.model ?? '—'}</span>
+          <span className="font-mono text-xs text-sidebar-foreground">{state ? modelLabel(state.config.model) : '—'}</span>
         </div>
         <div className={row}>
           <span>Terminal hooks</span>
@@ -193,7 +206,7 @@ function FloorGuide({
       <div>
         <h2 className="text-sm font-semibold text-foreground">Floor guide</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Hover a Clawd to see who it is. Click a Clawd, desk or pod tag to inspect a seat; click empty floor to clear it.
+          Hover a character to see who it is. Click a character, desk or pod tag to inspect a seat; click empty floor to clear it.
         </p>
       </div>
       <ul className="flex flex-col gap-1.5">
@@ -242,8 +255,24 @@ function FloorGuide({
           </AlertDescription>
         </Alert>
       )}
-      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-        Clawd colors follow the pod. Gold crowns mark pod leads. Rings and monitor glow show live status.
+      <div className="rounded-lg border border-dashed border-border/80 px-3 py-2.5">
+        <div className="mb-1.5 text-xs font-semibold tracking-[0.12em] text-muted-foreground uppercase">Provider characters</div>
+        <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {PROVIDER_LIST.map((p) => (
+            <li key={p.id} className="flex items-center gap-2">
+              <span
+                className="inline-block size-2 flex-none rounded-full"
+                style={{ background: p.color, boxShadow: `0 0 6px ${p.color}` }}
+                aria-hidden
+              />
+              <span className="font-medium text-foreground/85">{p.character}</span>
+              <span>· {p.label}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+          Characters carry their CLI colour with a pod accent. Gold crowns mark pod leads; rings and monitor glow show live status.
+        </p>
       </div>
     </aside>
   );
@@ -437,7 +466,12 @@ export default function App() {
                   </Button>
                 )}
                 <Badge variant="outline" radius="full" size="lg" className="font-mono text-xs text-muted-foreground">
-                  {state.config.model}
+                  <span
+                    className="inline-block size-1.5 rounded-full"
+                    style={{ background: PROVIDERS[state.config.provider]?.color ?? '#8a94a8' }}
+                    aria-hidden
+                  />
+                  {PROVIDERS[state.config.provider]?.shortLabel ?? state.config.provider} · {modelLabel(state.config.model)}
                 </Badge>
                 <Badge variant={state.hooksInstalled ? 'success-light' : 'warning-light'} radius="full" size="lg" title="Claude Code terminal hooks (npm run hooks:install)">
                   <span className="status-dot !h-1.5 !w-1.5" data-status={state.hooksInstalled ? 'working' : 'waiting'} />
@@ -502,6 +536,7 @@ export default function App() {
                           {selectedAgent ? (
                             <Inspector
                               agent={selectedAgent}
+                              config={state.config}
                               status={selectedAgentStatus}
                               task={selectedAgentTask}
                               onOpenTask={openTask}
@@ -566,6 +601,8 @@ export default function App() {
                       }}
                     />
                   )}
+
+                  {tab === 'providers' && <ProvidersPanel providers={state.providers} config={state.config} />}
 
                   {tab === 'live' && <LivePanel sessions={state.liveSessions} hooksInstalled={state.hooksInstalled} now={now} />}
 

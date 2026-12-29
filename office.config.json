@@ -2,6 +2,7 @@
   "name": "Coding Agents Office",
   "brain": "./brain",
   "port": 4520,
+  "provider": "claude",
   "model": "sonnet",
   "projects": [],
   "approval": { "push": true, "pullRequest": true },

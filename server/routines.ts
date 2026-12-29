@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Agent, Routine, RoutineWhen } from '../shared/types.ts';
+import { isProviderId, isValidModelForProvider } from '../shared/providers.ts';
 import { DEPARTMENT_IDS } from './roster.ts';
 import { readJson } from './config.ts';
 
@@ -34,6 +35,11 @@ export function validateRoutines(routines: Routine[], agents: Agent[]): string[]
     if (!agent) problems.push(`Routine "${label}": unknown agent "${r.agent}".`);
     else if (agent.department !== r.dept) problems.push(`Routine "${label}": agent "${r.agent}" is not in department "${r.dept}".`);
     if (r.team && agent && !agent.lead) problems.push(`Routine "${label}": team routines must be owned by the department lead.`);
+    if (r.provider !== undefined && !isProviderId(r.provider)) problems.push(`Routine "${label}": unknown provider "${String(r.provider)}".`);
+    if (r.model !== undefined) {
+      const provider = (isProviderId(r.provider) ? r.provider : agent?.provider) ?? 'claude';
+      if (!isValidModelForProvider(provider, r.model)) problems.push(`Routine "${label}": invalid model "${r.model}" for ${provider}.`);
+    }
     if (!r.title || r.title.length > 90) problems.push(`Routine "${label}": title must be 1-90 characters.`);
     if (!r.text || !r.text.trim()) problems.push(`Routine "${label}": text is empty.`);
     problems.push(...validateWhen(r.when, label));

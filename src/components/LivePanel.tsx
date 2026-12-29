@@ -1,5 +1,6 @@
 import type { LiveSession } from '../../shared/types.ts';
 import { timeAgo } from '../api.ts';
+import { PROVIDERS } from '../../shared/providers.ts';
 import { statusBadgeVariant, statusLabel } from '../format.ts';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
@@ -16,7 +17,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
           <h2 className="text-base font-semibold tracking-tight text-foreground">Live sessions</h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Claude Code terminals and office runs tracked in real time.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Claude Code terminals and office runs from every linked provider tracked in real time.</p>
         </div>
         <Badge variant={sessions.length > 0 ? 'info-light' : 'outline'} radius="full" size="lg">
           {sessions.length} session{sessions.length === 1 ? '' : 's'}
@@ -32,7 +33,7 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
       )}
       {sessions.length === 0 && (
         <div className="rounded-xl border border-dashed border-border py-10 text-center text-sm text-muted-foreground">
-          No live Claude Code sessions right now.
+          No live sessions right now.
         </div>
       )}
       <div className="grid gap-3 lg:grid-cols-2">
@@ -41,9 +42,25 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="truncate text-[0.85rem] font-medium text-foreground">{s.project}</div>
-                <div className="mt-0.5 text-xs text-muted-foreground">
-                  {s.source === 'office' ? 'office run' : 'terminal session'}
-                  {s.model ? ` · ${s.model}` : ''} · {timeAgo(s.updatedAt, now)}
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                  <span>{s.source === 'office' ? 'office run' : 'terminal session'}</span>
+                  <span aria-hidden>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span
+                      className="inline-block size-2 rounded-full"
+                      style={{ background: PROVIDERS[s.provider ?? 'claude'].color }}
+                      aria-hidden
+                    />
+                    {PROVIDERS[s.provider ?? 'claude'].shortLabel}
+                  </span>
+                  {s.model ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="font-mono">{s.model}</span>
+                    </>
+                  ) : null}
+                  <span aria-hidden>·</span>
+                  <span>{timeAgo(s.updatedAt, now)}</span>
                 </div>
               </div>
               <Badge variant={statusBadgeVariant(s.status)} radius="full" size="sm" className="shrink-0">

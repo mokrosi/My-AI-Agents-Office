@@ -7,7 +7,8 @@ import { Crown, Minus, Plus, RotateCcw } from 'lucide-react';
 import type { Agent, AgentRunStatus, AgentStatus, DepartmentId } from '../../shared/types.ts';
 import { DEPARTMENTS, departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, statusLabel } from '../format.ts';
-import { createClawd, type ClawdRig } from './Clawd.ts';
+import { PROVIDERS } from '../../shared/providers.ts';
+import { createProviderCharacter, type ProviderCharacterRig } from './characters.ts';
 import { computeLayout, POD_ZONES, ROOM, STATUS_COLORS, STATUS_SCREEN, type PodZone, type SeatLayout } from '../office/layout.ts';
 import { makeCodeTexture } from '../office/textures.ts';
 import { buildRoom } from '../office/buildRoom.ts';
@@ -25,7 +26,7 @@ const INITIAL_ZOOM = 1;
 
 interface SeatRuntime {
   seat: SeatLayout;
-  rig: ClawdRig;
+  rig: ProviderCharacterRig;
   screenMat: THREE.MeshBasicMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicMaterial;
@@ -40,7 +41,10 @@ function roundedBoxGeo(w: number, h: number, d: number, r: number): RoundedBoxGe
 
 export default function OfficeScene({ agents, statuses, selectedId, onSelect }: Props) {
   const seats = useMemo(() => computeLayout(agents), [agents]);
-  const agentKey = useMemo(() => seats.map((s) => `${s.agent.id}:${s.agent.department}:${s.agent.lead ? 1 : 0}`).join('|'), [seats]);
+  const agentKey = useMemo(
+    () => seats.map((s) => `${s.agent.id}:${s.agent.department}:${s.agent.lead ? 1 : 0}:${s.agent.provider ?? 'claude'}:${s.agent.model ?? ''}`).join('|'),
+    [seats],
+  );
 
   const mountRef = useRef<HTMLDivElement>(null);
   const labelsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -174,7 +178,7 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
     };
     apiRef.current = { reset: resetView, zoom: zoomBy };
 
-    // ---------- Seats, desks, Clawds ----------
+    // ---------- Seats, desks, provider characters ----------
     const codeTex = makeCodeTexture();
     const seatMats = {
       desk: new THREE.MeshStandardMaterial({ color: 0xcb9863, roughness: 0.66 }),
@@ -268,8 +272,8 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
         root.add(leaf);
       }
 
-      // Clawd stands in front of the desk, turned slightly toward the camera
-      const rig = createClawd({ color: departmentColor(seat.agent.department), lead: seat.agent.lead });
+      // Provider character stands in front of the desk, turned slightly toward the camera
+      const rig = createProviderCharacter(seat.agent.provider, { color: departmentColor(seat.agent.department), lead: seat.agent.lead });
       rig.group.position.set(0, 0.035, 0.98);
       rig.group.scale.setScalar(1.45);
       rig.group.rotation.y = 0.2;
@@ -613,6 +617,8 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
         {seats.map((seat) => {
           const status = statuses[seat.agent.id]?.status ?? 'idle';
           const name = agentDisplayName(seat.agent.name);
+          const providerId = seat.agent.provider ?? 'claude';
+          const provider = PROVIDERS[providerId];
           return (
             <button
               key={seat.agent.id}
@@ -630,12 +636,17 @@ export default function OfficeScene({ agents, statuses, selectedId, onSelect }: 
               onBlur={() => {
                 if (hoveredRef.current === seat.agent.id) hoveredRef.current = null;
               }}
-              aria-label={`${name}, ${seat.agent.role}, ${departmentLabel(seat.agent.department)} pod${seat.agent.lead ? ', pod lead' : ''}, ${statusLabel(status)}`}
-              title={`${name} — ${statusLabel(status)}`}
+              aria-label={`${name}, ${seat.agent.role}, ${departmentLabel(seat.agent.department)} pod${seat.agent.lead ? ', pod lead' : ''}, ${provider.label}, ${statusLabel(status)}`}
+              title={`${name} (${provider.label} · ${provider.character}) — ${statusLabel(status)}`}
             >
               <span className="status-dot" data-status={status} aria-hidden />
               {seat.agent.lead && <Crown size={10} className="text-[#e8b84a]" aria-hidden />}
               {name}
+              <span
+                aria-hidden
+                title={provider.label}
+                style={{ display: 'inline-block', width: 6, height: 6, borderRadius: '50%', marginLeft: 2, background: provider.color, boxShadow: `0 0 6px ${provider.color}` }}
+              />
             </button>
           );
         })}
