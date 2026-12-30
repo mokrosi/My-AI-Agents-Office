@@ -30,6 +30,14 @@ stable id, display label, command, character identity, colour, default model and
 - **AND** a missing CLI is reported as unavailable without preventing startup or other providers
 - **AND** provider credentials are not read, logged or exposed by the office
 
+#### Scenario: Re-checking provider availability
+
+- **WHEN** the owner clicks Re-check CLIs in the Providers tab or calls the provider re-check endpoint
+- **THEN** the server re-probes each CLI command with `--version`, updates the availability and
+  version snapshot and broadcasts the updated state
+- **AND** this can make a newly installed CLI available or a removed CLI unavailable without
+  restarting the server
+
 ### Requirement: Provider-specific agent execution
 
 When a task runs, the office SHALL invoke the resolved provider's local CLI in the project

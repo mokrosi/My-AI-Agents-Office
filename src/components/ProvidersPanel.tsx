@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { OfficeConfig, ProviderStatus } from '../../shared/types.ts';
 import { PROVIDER_LIST, modelLabel } from '../../shared/providers.ts';
 import { post } from '../api.ts';
+import Icon from './Icon.tsx';
 import { ProviderMark } from './ProviderBadge.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
@@ -16,6 +17,23 @@ export default function ProvidersPanel({ providers, config }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [checked, setChecked] = useState<string | null>(null);
+  const recheck = async (): Promise<void> => {
+    if (checking || busy) return;
+    setChecking(true);
+    setError(null);
+    setChecked(null);
+    try {
+      const res = await post<{ providers: ProviderStatus[] }>('/api/providers/recheck');
+      const available = res.providers.filter((p) => p.available).length;
+      setChecked(`${available} of ${res.providers.length} CLIs available.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
   const chooseDefault = async (id: string): Promise<void> => {
     const def = PROVIDER_LIST.find((p) => p.id === id);
     if (!def || busy) return;
@@ -34,6 +52,22 @@ export default function ProvidersPanel({ providers, config }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          Availability is checked from your PATH on server start or when you re-check.
+        </p>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={checking || busy !== null}
+          onClick={() => void recheck()}
+          aria-busy={checking || undefined}
+          className="h-8 gap-1.5 text-xs"
+        >
+          <Icon name="reset" size={13} />
+          {checking ? 'Checking…' : 'Re-check CLIs'}
+        </Button>
+      </div>
 
       {error && (
         <Alert variant="destructive">
@@ -45,6 +79,9 @@ export default function ProvidersPanel({ providers, config }: Props) {
           <Alert variant="success">
             <AlertDescription>{saved} is now the office default provider.</AlertDescription>
           </Alert>
+        )}
+        {checked && !error && !saved && (
+          <p className="text-xs text-muted-foreground">{checked}</p>
         )}
       </div>
 

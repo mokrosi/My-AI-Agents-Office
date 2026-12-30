@@ -114,6 +114,51 @@ async function freePort(): Promise<number> {
   });
 }
 
+describe('provider re-check API', () => {
+  it('re-probes CLIs on demand and updates the state snapshot', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'co-recheck-'));
+    tmpDirs.push(root);
+    const port = await freePort();
+    fs.writeFileSync(path.join(root, 'office.config.json'), JSON.stringify({ name: 'Recheck Test', port, projects: [] }));
+    fs.copyFileSync(path.join(ROOT, 'office.agents.json'), path.join(root, 'office.agents.json'));
+    fs.mkdirSync(path.join(root, 'brain'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'brain', 'note.md'), '# Note\n\nHello.\n');
+    fs.writeFileSync(path.join(root, 'routines.json'), JSON.stringify({ routines: [] }));
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    vi.stubEnv('PATH', bin);
+    const server = startServer(root);
+    try {
+      await once(server, 'listening');
+      const base = `http://127.0.0.1:${port}`;
+      const stateOf = async () =>
+        (await (await fetch(`${base}/api/state`)).json()) as { providers: { id: string; available: boolean; version?: string }[] };
+      const initial = await stateOf();
+      expect(initial.providers.every((p) => !p.available)).toBe(true);
+
+      const script = path.join(bin, PROVIDERS.claude.command);
+      fs.writeFileSync(script, '#!/bin/sh\necho claude-cli 2.0.0\n');
+      fs.chmodSync(script, 0o755);
+      const recheck = await fetch(`${base}/api/providers/recheck`, { method: 'POST' });
+      expect(recheck.status).toBe(200);
+      const result = (await recheck.json()) as { providers: { id: string; available: boolean; version?: string }[] };
+      expect(result.providers.find((p) => p.id === 'claude')).toMatchObject({ available: true, version: 'claude-cli 2.0.0' });
+      const after = await stateOf();
+      expect(after.providers.find((p) => p.id === 'claude')).toMatchObject({ available: true, version: 'claude-cli 2.0.0' });
+
+      fs.rmSync(script);
+      const recheck2 = await fetch(`${base}/api/providers/recheck`, { method: 'POST' });
+      const result2 = (await recheck2.json()) as { providers: { id: string; available: boolean }[] };
+      expect(result2.providers.find((p) => p.id === 'claude')?.available).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+  });
+});
+
 describe('provider API persistence', () => {
   it('updates the office default provider and seat overrides through local override files', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'co-api-'));

@@ -67,8 +67,9 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   deep-linkable `#tasks/<id>` task links, status badges for provider/model/hooks/connection,
   approval count), ReUI alerts and badges,
   loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
-  panel. The Providers tab shows each CLI's status, version and login hint, and sets the office
-  default provider; the Inspector overrides a seat's linked provider/model.
+  panel. The Providers tab shows each CLI's status, version and login hint, sets the office
+  default provider and re-checks CLI availability on demand; the Inspector overrides a seat's
+  linked provider/model.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
 
 ## Architecture
@@ -332,8 +333,9 @@ Unknown `CO_PROVIDER` values and invalid `CO_MODEL` values for the selected prov
 Provider and model can also be changed at runtime:
 
 - **Providers tab** — set the office default provider (`POST /api/providers/default`, persisted to
-  `office.config.local.json`). The panel shows each CLI's command, availability, detected version,
-  default model, model suggestions and login hint.
+  `office.config.local.json`) and re-check CLI availability on demand (`POST /api/providers/recheck`).
+  The panel shows each CLI's command, availability, detected version, default model, model
+  suggestions and login hint.
 - **Inspector** — link a seat to another provider, optional model override and reasoning effort
   for Claude, Codex and Agy (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
 - **Composer** — override provider and/or model for a single task (`POST /api/tasks`). CLI

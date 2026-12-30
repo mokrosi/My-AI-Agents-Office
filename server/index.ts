@@ -72,6 +72,7 @@ export interface OfficeRuntime {
   agents: Agent[];
   roster: { agents: Agent[]; problems: string[] };
   providers: ReturnType<typeof probeProviders>;
+  recheckProviders: () => ReturnType<typeof probeProviders>;
   skills: SkillSummary[];
   tasks: TaskStore;
   live: LiveTracker;
@@ -91,7 +92,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
   const brain = loadBrain(config.brainPath);
   const live = new LiveTracker();
   const agentStatus: Record<string, AgentStatus> = {};
-  const providers = probeProviders();
+  let providers = probeProviders();
   const routineStateFile = path.join(root, 'data', 'routines.json');
   const routineState: Record<string, RoutineRunState> = readJson<{ state?: Record<string, RoutineRunState> }>(routineStateFile, { state: {} }).state ?? {};
   let routines: Routine[] = loadRoutines(root).routines;
@@ -249,7 +250,14 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
     config,
     agents,
     roster,
-    providers,
+    get providers() {
+      return providers;
+    },
+    recheckProviders: () => {
+      providers = probeProviders();
+      broadcast();
+      return providers;
+    },
     skills,
     tasks,
     live,
@@ -448,6 +456,10 @@ export function startServer(root: string = ROOT): http.Server {
         return sendJson(res, 201, { task });
       }
 
+      if (pathname === '/api/providers/recheck' && method === 'POST') {
+        const providers = office.recheckProviders();
+        return sendJson(res, 200, { providers });
+      }
       if (pathname === '/api/providers/default' && method === 'POST') {
         const body = (await readBody(req)) as { provider?: unknown; model?: unknown };
         if (!isProviderId(body.provider)) return sendJson(res, 400, { error: 'Unknown provider.' });
