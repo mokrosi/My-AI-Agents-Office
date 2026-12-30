@@ -333,7 +333,9 @@ Provider and model can also be changed at runtime:
   default model, model suggestions and login hint.
 - **Inspector** — link a seat to another provider, optional model override and reasoning effort
   for Claude, Codex and Agy (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
-- **Composer** — override provider and/or model for a single task (`POST /api/tasks`).
+- **Composer** — override provider and/or model for a single task (`POST /api/tasks`). CLI
+  pickers label providers not found on `PATH` as not installed and warn when the selected run
+  CLI is missing.
 
 Credentials stay in each CLI's own login/config; the office never reads, stores or prints them.
 Resolution order is task override → seat override → office default → provider default.

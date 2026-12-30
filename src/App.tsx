@@ -537,6 +537,7 @@ export default function App() {
                         <Composer
                           agents={state.roster.agents}
                           config={state.config}
+                          providers={state.providers}
                           seatId={selectedAgent?.id ?? null}
                           onCreated={setSelectedTaskId}
                         />
@@ -547,6 +548,7 @@ export default function App() {
                             key={selectedAgent.id}
                             agent={selectedAgent}
                             config={state.config}
+                            providers={state.providers}
                             status={selectedAgentStatus}
                             task={selectedAgentTask}
                             onOpenTask={openTask}
@@ -561,7 +563,7 @@ export default function App() {
 
                   {tab === 'tasks' && (
                     <>
-                      <Composer agents={state.roster.agents} config={state.config} onCreated={setSelectedTaskId} />
+                      <Composer agents={state.roster.agents} config={state.config} providers={state.providers} onCreated={setSelectedTaskId} />
                       <TaskBoard
                         tasks={state.tasks}
                         agents={state.roster.agents}

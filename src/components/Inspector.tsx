@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { Agent, AgentStatus, EffortId, OfficeConfig, ProviderId, Task } from '../../shared/types.ts';
+import type { Agent, AgentStatus, EffortId, OfficeConfig, ProviderId, ProviderStatus, Task } from '../../shared/types.ts';
 import { EFFORT_LABELS, EFFORTS, PROVIDER_LIST, PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { post } from '../api.ts';
 import { departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
+import { providerAvailable, providerOptionLabel } from '../providerStatus.ts';
 import Icon from './Icon.tsx';
 import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -14,13 +15,14 @@ import { Input } from './ui/input.tsx';
 interface Props {
   agent: Agent | null;
   config: OfficeConfig;
+  providers?: ProviderStatus[];
   status?: AgentStatus;
   task?: Task;
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }
 
-export default function Inspector({ agent, config, status, task, onOpenTask, onClose }: Props) {
+export default function Inspector({ agent, config, providers, status, task, onOpenTask, onClose }: Props) {
   const effective = agent ? resolveSeatProvider(agent, config) : null;
   const [provider, setProvider] = useState<ProviderId>(effective?.provider ?? 'claude');
   const [model, setModel] = useState(agent?.model ?? '');
@@ -179,7 +181,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             >
               {PROVIDER_LIST.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {providerOptionLabel(p.label, providerAvailable(providers, p.id))}
                 </option>
               ))}
             </select>
@@ -204,6 +206,11 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             </datalist>
           </label>
         </div>
+        {providerAvailable(providers, provider) === false && (
+          <p className="mt-2 text-xs leading-relaxed text-warning-foreground">
+            {editProvider.label} is not installed on this machine (<code className="font-mono">{editProvider.command}</code> is missing from PATH). Tasks on this seat will fail until it is installed.
+          </p>
+        )}
         {editProvider.supportsEffort ? (
           <label className="mt-2 flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">Reasoning effort</span>

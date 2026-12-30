@@ -158,6 +158,8 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
 - **AND** when the selected provider supports reasoning effort, the inspector also offers a
   reasoning-effort selector (provider default, low, medium, high, extra high, max) persisted to the
   local seat override file, and hides it for CLIs without effort support
+- **AND** CLI pickers in the composer and inspector mark providers not detected on PATH as not
+  installed, and show an inline warning when the effective CLI for a task or seat is unavailable
 
 #### Scenario: Projects panel
 

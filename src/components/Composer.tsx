@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Agent, DepartmentId, OfficeConfig, ProviderId } from '../../shared/types.ts';
+import type { Agent, DepartmentId, OfficeConfig, ProviderId, ProviderStatus } from '../../shared/types.ts';
 import { PROVIDER_LIST, PROVIDERS, defaultModelFor, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
+import { providerAvailable, providerOptionLabel } from '../providerStatus.ts';
 import { useDraft } from '../useDraft.ts';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -14,6 +15,8 @@ import { Textarea } from './ui/textarea.tsx';
 interface Props {
   agents: Agent[];
   config: OfficeConfig;
+  /** Live CLI availability from the server state. */
+  providers?: ProviderStatus[];
   /** Seat selected in the office scene; the composer follows it when it changes. */
   seatId?: string | null;
   onCreated?: (taskId: string) => void;
@@ -52,7 +55,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-export default function Composer({ agents, config, seatId, onCreated }: Props) {
+export default function Composer({ agents, config, providers, seatId, onCreated }: Props) {
   const [draft, setDraft] = useDraft<Draft>('composer', EMPTY);
   const [moreOpen, setMoreOpen] = useState(() => Boolean(draft.provider || draft.model || draft.when || draft.team));
   const [busy, setBusy] = useState(false);
@@ -86,6 +89,7 @@ export default function Composer({ agents, config, seatId, onCreated }: Props) {
   const model = draft.team ? '' : draft.model.trim();
   const runProvider = provider || seatRun.provider;
   const runModel = model || modelLabel(provider ? defaultModelFor(provider) : seatRun.model);
+  const runProviderUnavailable = !draft.team && providerAvailable(providers, runProvider) === false;
   const optionCount = [provider, model, draft.when, draft.team].filter(Boolean).length;
 
   const submit = async (): Promise<void> => {
@@ -215,10 +219,13 @@ export default function Composer({ agents, config, seatId, onCreated }: Props) {
               onChange={(e) => update({ provider: e.target.value as '' | ProviderId, model: '' })}
               disabled={draft.team}
             >
-              <option value="">Seat default ({PROVIDERS[seatRun.provider].shortLabel})</option>
+              <option value="">
+                Seat default ({PROVIDERS[seatRun.provider].shortLabel}
+                {providerOptionLabel('', providerAvailable(providers, seatRun.provider))})
+              </option>
               {PROVIDER_LIST.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {providerOptionLabel(p.label, providerAvailable(providers, p.id))}
                 </option>
               ))}
             </select>
@@ -267,6 +274,12 @@ export default function Composer({ agents, config, seatId, onCreated }: Props) {
       {whenError && (
         <p id="composer-when-error" role="alert" className="text-xs text-destructive-foreground">
           {whenError}
+        </p>
+      )}
+
+      {runProviderUnavailable && (
+        <p role="status" className="rounded-md border border-warning/40 bg-warning/10 px-2.5 py-2 text-xs leading-relaxed text-warning-foreground">
+          {PROVIDERS[runProvider].label} is not installed on this machine (<code className="font-mono">{PROVIDERS[runProvider].command}</code> is missing from PATH). Install it or choose another CLI in Options before assigning.
         </p>
       )}
 
