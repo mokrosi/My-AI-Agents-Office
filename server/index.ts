@@ -276,6 +276,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
       broadcast();
     },
     close: () => {
+      tasks.flush();
       runner.stopAll();
       clearInterval(interval);
       if (broadcastTimer) clearTimeout(broadcastTimer);

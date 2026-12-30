@@ -134,6 +134,15 @@ The office SHALL persist tasks to `data/tasks.json` and reload them on startup.
 - **WHEN** a task accumulates many log entries
 - **THEN** only the most recent 600 entries are retained
 
+#### Scenario: Coalesced log persistence
+
+- **WHEN** a running agent emits a burst of log lines
+- **THEN** clients are notified immediately while writes of the log burst to `data/tasks.json` are
+  coalesced into a short debounce window
+- **AND** structural task changes such as create, cancel, finish and approval decisions still
+  persist immediately, and pending log writes are flushed on shutdown or with the next structural
+  write
+
 ### Requirement: Approval applies to what was reviewed
 
 The server SHALL approve a task at most once and only for the commit that was offered for approval.

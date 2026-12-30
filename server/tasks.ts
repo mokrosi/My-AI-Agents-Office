@@ -79,6 +79,8 @@ export interface TaskStoreOptions {
   onChange?: () => void;
   onAgentStatus?: (status: AgentStatus) => void;
   ownerRules?: () => string;
+  /** Coalescing window for log persistence; defaults to 250 ms. */
+  persistDebounceMs?: number;
 }
 
 function git(cwd: string, args: string[]): string | null {
@@ -104,9 +106,13 @@ export class TaskStore {
   private pumping = false;
   private readonly approving = new Set<string>();
   private readonly now: () => number;
+  /** Log lines arrive in bursts; persistence for them is coalesced while structural writes stay sync. */
+  private logPersistTimer: NodeJS.Timeout | null = null;
+  private readonly logPersistDelayMs: number;
 
   constructor(private readonly opts: TaskStoreOptions) {
     this.now = opts.now ?? (() => Date.now());
+    this.logPersistDelayMs = opts.persistDebounceMs ?? 250;
   }
 
   load(): void {
@@ -140,6 +146,10 @@ export class TaskStore {
   }
 
   private persist(): void {
+    if (this.logPersistTimer) {
+      clearTimeout(this.logPersistTimer);
+      this.logPersistTimer = null;
+    }
     try {
       fs.mkdirSync(path.dirname(this.opts.tasksFile), { recursive: true });
       const tmp = `${this.opts.tasksFile}.tmp`;
@@ -155,14 +165,34 @@ export class TaskStore {
     this.opts.onChange?.();
   }
 
+  private scheduleLogPersist(): void {
+    if (this.logPersistTimer) return;
+    this.logPersistTimer = setTimeout(() => {
+      this.logPersistTimer = null;
+      this.persist();
+    }, this.logPersistDelayMs);
+    this.logPersistTimer.unref?.();
+  }
+
+  /** Writes any coalesced log updates immediately, e.g. on shutdown. */
+  flush(): void {
+    this.persist();
+  }
+
   private setAgentStatus(status: AgentStatus): void {
     this.opts.onAgentStatus?.(status);
   }
 
-  private log(task: Task, kind: TaskLogEntry['kind'], text: string, agentId?: string): void {
-    task.logs.push({ t: this.now(), kind, text, ...(agentId ? { agentId } : {}) });
+  private appendLog(task: Task, entry: TaskLogEntry): void {
+    task.logs.push(entry);
     if (task.logs.length > 600) task.logs = task.logs.slice(-600);
-    this.changed();
+    // Notify live clients immediately but coalesce the disk write for log bursts.
+    this.opts.onChange?.();
+    this.scheduleLogPersist();
+  }
+
+  private log(task: Task, kind: TaskLogEntry['kind'], text: string, agentId?: string): void {
+    this.appendLog(task, { t: this.now(), kind, text, ...(agentId ? { agentId } : {}) });
   }
 
   resolveProject(task: Pick<Task, 'projectId'>): Project | null {
@@ -521,10 +551,8 @@ export class TaskStore {
       timeoutMs: this.opts.config.timeoutSeconds * 1000,
       onLog: (entry) => {
         const kind = entry.kind === 'tool' ? 'tool' : entry.kind;
-        task.logs.push({ ...entry, kind, agentId: agent.id });
-        if (task.logs.length > 600) task.logs = task.logs.slice(-600);
+        this.appendLog(task, { ...entry, kind, agentId: agent.id });
         this.setAgentStatus({ id: agent.id, status: 'working', taskId: task.id, activity: entry.kind === 'tool' ? entry.text : task.title, updatedAt: this.now() });
-        this.changed();
       },
       onSession: (sessionId) => {
         if (!task.sessions.includes(sessionId)) task.sessions.push(sessionId);

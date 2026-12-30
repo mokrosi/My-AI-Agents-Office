@@ -57,7 +57,7 @@ function makeRunner(repo: string): FakeRunner {
   return runner;
 }
 
-function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig> } = {}) {
+function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig>; persistDebounceMs?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
   tmpDirs.push(dir);
   const config: ResolvedConfig = {
@@ -77,6 +77,7 @@ function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker;
     ...(opts.live ? { live: opts.live } : {}),
     onChange: () => {},
     onAgentStatus: (s) => statuses.push(s),
+    ...(opts.persistDebounceMs !== undefined ? { persistDebounceMs: opts.persistDebounceMs } : {}),
   });
   return { store, config, dir, statuses };
 }
@@ -255,6 +256,46 @@ describe('TaskStore', () => {
     const reloaded = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile: path.join(dir, 'tasks.json'), runner });
     reloaded.load();
     expect(reloaded.get(task.id)!.status).toBe('failed');
+  });
+
+  it('coalesces log persistence during a run and flushes pending logs on demand', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store, dir } = makeStore(repo, runner, { persistDebounceMs: 20 });
+    const tasksFile = path.join(dir, 'data', 'tasks.json');
+    runner.behavior = async (input) => {
+      for (let i = 0; i < 20; i++) input.onLog({ t: Date.now(), kind: 'tool', text: `tool-${i}` });
+      const midRun = fs.readFileSync(tasksFile, 'utf8');
+      expect(midRun).not.toContain('tool-0');
+      await new Promise((r) => setTimeout(r, 80));
+      return { ok: true, output: '', sessionId: 'sess-burst' };
+    };
+    const task = store.create({ text: 'Burst logs', dept: 'engineering' });
+    await settle(store);
+    expect(JSON.parse(fs.readFileSync(tasksFile, 'utf8')).tasks[0].logs.filter((l: { text: string }) => l.text.startsWith('tool-'))).toHaveLength(20);
+    expect(store.get(task.id)!.logs.filter((l) => l.text.startsWith('tool-'))).toHaveLength(20);
+
+    const runner2 = makeRunner(repo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    runner2.behavior = async (input) => {
+      input.onLog({ t: Date.now(), kind: 'tool', text: 'coalesced-log' });
+      await gate;
+      return { ok: true, output: '' };
+    };
+    const second = makeStore(repo, runner2, { persistDebounceMs: 60_000 });
+    const task2 = second.store.create({ text: 'Hold the gate', dept: 'engineering' });
+    for (let i = 0; i < 100 && !second.store.get(task2.id)?.logs.some((l) => l.text === 'coalesced-log'); i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const pendingFile = path.join(second.dir, 'data', 'tasks.json');
+    expect(fs.readFileSync(pendingFile, 'utf8')).not.toContain('coalesced-log');
+    second.store.flush();
+    expect(fs.readFileSync(pendingFile, 'utf8')).toContain('coalesced-log');
+    release();
+    await settle(second.store);
   });
 
   it('runs a team task as lead plan, specialists and lead synthesis', async () => {
