@@ -243,7 +243,10 @@ Schedule kinds: `daily` (`at`), `weekdays` (`at`), `weekly` (`days` + `at`), `ho
 
 - The scheduler checks every 10 seconds and re-reads `routines.json` when its modification time
   changes, so edits on disk land without a restart.
-- The Routines tab supports Run now, Pause/Resume, Delete and creating a routine.
+- The Routines tab supports Run now, Pause/Resume, Delete, creating and editing routines. The
+  form covers every schedule kind (daily, weekdays, weekly on selected days, hourly window with
+  interval and weekdays-only option, or every N minutes), with a preview, and preserves advanced
+  fields such as team, project, provider, model, start date and paused state when editing.
 - Run state (`lastRun`, `nextRun`, `lastTaskId`) is stored in `data/routines.json`.
 - `needsOk: false` means the routine reports without a branch to approve; `true` keeps the
   approval gate for commits it produces.

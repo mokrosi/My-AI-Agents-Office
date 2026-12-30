@@ -4,13 +4,11 @@ import type { Agent, Routine, RoutineWhen } from '../shared/types.ts';
 import { isProviderId, isValidModelForProvider } from '../shared/providers.ts';
 import { DEPARTMENT_IDS } from './roster.ts';
 import { readJson } from './config.ts';
+import { describeWhen, isValidTime } from '../shared/routine-schedule.ts';
 
-const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+export { describeWhen, isValidTime };
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-export function isValidTime(s: unknown): s is string {
-  return typeof s === 'string' && HHMM.test(s);
-}
 
 function minutesOf(s: string): number {
   const [h, m] = s.split(':').map(Number);
@@ -154,23 +152,6 @@ export function loadRoutines(root: string): { routines: Routine[]; path: string 
 export function saveRoutines(root: string, routines: Routine[]): void {
   const file = path.join(root, 'routines.json');
   fs.writeFileSync(file, JSON.stringify({ routines }, null, 2) + '\n', 'utf8');
-}
-
-export function describeWhen(when: RoutineWhen): string {
-  switch (when.kind) {
-    case 'daily':
-      return `Every day at ${when.at}`;
-    case 'weekdays':
-      return `Every weekday at ${when.at}`;
-    case 'weekly': {
-      const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      return `Every ${when.days.map((d) => names[d] ?? d).join(', ')} at ${when.at}`;
-    }
-    case 'hourly':
-      return `Every ${when.every}h from ${when.from} to ${when.to}${when.weekdaysOnly ? ' on weekdays' : ''}`;
-    case 'minutes':
-      return `Every ${when.every} minute${when.every === 1 ? '' : 's'}`;
-  }
 }
 
 export function isWeekend(d: Date): boolean {

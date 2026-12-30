@@ -1,8 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, DepartmentId, OfficeState, Routine, RoutineWhen } from '../../shared/types.ts';
+import { DAY_NAMES, describeWhen } from '../../shared/routine-schedule.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentLabel, DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName, routineId } from '../format.ts';
+import { buildWhen, defaultScheduleDraft, draftFromWhen, toggleDay, type ScheduleDraft } from '../routineDraft.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -17,21 +19,6 @@ interface Props {
 
 const NEXT_RUN_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
-function describe(when: RoutineWhen): string {
-  switch (when.kind) {
-    case 'daily':
-      return `Every day at ${when.at}`;
-    case 'weekdays':
-      return `Every weekday at ${when.at}`;
-    case 'weekly':
-      return `Every ${when.days.map((d) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d] ?? d).join(', ')} at ${when.at}`;
-    case 'hourly':
-      return `Every ${when.every}h from ${when.from} to ${when.to}${when.weekdaysOnly ? ' (weekdays)' : ''}`;
-    case 'minutes':
-      return `Every ${when.every} minute${when.every === 1 ? '' : 's'}`;
-  }
-}
-
 export default function RoutinesPanel({ state }: Props) {
   const { routines, routineState, tasks, now } = state;
   const agents: Agent[] = state.roster.agents;
@@ -40,15 +27,61 @@ export default function RoutinesPanel({ state }: Props) {
   const [invalidField, setInvalidField] = useState<'title' | 'text' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [dept, setDept] = useState<DepartmentId>('maintenance');
   const [agentId, setAgentId] = useState('');
-  const [kind, setKind] = useState<RoutineWhen['kind']>('weekly');
-  const [at, setAt] = useState('09:00');
+  const [sched, setSched] = useState<ScheduleDraft>(defaultScheduleDraft);
+  const [needsOk, setNeedsOk] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<Routine | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const schedulePreview = buildWhen(sched);
+
+  useEffect(() => {
+    if (!showForm) return;
+    formRef.current?.scrollIntoView({ block: 'nearest' });
+    titleRef.current?.focus({ preventScroll: true });
+  }, [showForm, editingId]);
+
+  const resetForm = (): void => {
+    setEditingId(null);
+    setTitle('');
+    setText('');
+    setDept('maintenance');
+    setAgentId('');
+    setSched(defaultScheduleDraft());
+    setNeedsOk(true);
+    setFormError(null);
+    setInvalidField(null);
+  };
+
+  const closeForm = (): void => {
+    setShowForm(false);
+    resetForm();
+  };
+
+  const openEdit = (r: Routine): void => {
+    setActionError(null);
+    setEditingId(r.id);
+    setTitle(r.title);
+    setText(r.text);
+    setDept(r.dept);
+    setAgentId(r.agent);
+    setSched(draftFromWhen(r.when));
+    setNeedsOk(r.needsOk !== false);
+    setFormError(null);
+    setInvalidField(null);
+    setShowForm(true);
+  };
+
+  const updateSched = (patch: Partial<ScheduleDraft>): void => {
+    setSched((s) => ({ ...s, ...patch }));
+    if (invalidField === null) setFormError(null);
+  };
 
   const act = async (id: string, action: 'run' | 'toggle'): Promise<void> => {
     setBusy(`${id}:${action}`);
@@ -67,6 +100,7 @@ export default function RoutinesPanel({ state }: Props) {
     setActionError(null);
     try {
       await post('/api/routines', { routines: routines.filter((x) => x.id !== r.id) });
+      if (editingId === r.id) closeForm();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -74,8 +108,9 @@ export default function RoutinesPanel({ state }: Props) {
     }
   };
 
-  const add = async (): Promise<void> => {
-    if (busy === 'add') return;
+  const submit = async (): Promise<void> => {
+    const busyKey = editingId ? `edit:${editingId}` : 'add';
+    if (busy === busyKey) return;
     if (!title.trim()) {
       setFormError('Enter a routine title under 90 characters.');
       setInvalidField('title');
@@ -88,34 +123,40 @@ export default function RoutinesPanel({ state }: Props) {
       textRef.current?.focus();
       return;
     }
-    const id = routineId(title, routines.map((r) => r.id));
-    const when: RoutineWhen =
-      kind === 'weekly'
-        ? { kind: 'weekly', days: [1], at }
-        : kind === 'hourly'
-          ? { kind: 'hourly', every: 2, from: '09:00', to: '17:00', weekdaysOnly: true }
-          : kind === 'minutes'
-            ? { kind: 'minutes', every: 30 }
-            : { kind, at };
+    const base = editingId ? routines.find((r) => r.id === editingId) : undefined;
+    if (editingId && !base) {
+      setFormError('That routine was removed. Close the form and add it again.');
+      return;
+    }
+    const { when, error: scheduleError } = buildWhen(sched);
+    if (!when) {
+      setFormError(scheduleError ?? 'Choose a valid schedule.');
+      return;
+    }
+    const existingStart = base && 'start' in base.when ? base.when.start : undefined;
+    const finalWhen: RoutineWhen = when.kind !== 'minutes' && existingStart ? { ...when, start: existingStart } : when;
     const members = agents.filter((a) => a.department === dept);
     const agent = agentId || members.find((a) => a.lead)?.id || members[0]?.id || '';
+    if (!agent) {
+      setFormError('Choose a seat for this routine.');
+      return;
+    }
     const next: Routine = {
-      id,
+      ...(base ?? { id: routineId(title, routines.map((r) => r.id)) }),
       dept,
       agent,
       title: title.trim(),
       text: text.trim(),
-      when,
-      needsOk: true,
+      when: finalWhen,
+      needsOk,
     };
-    setBusy('add');
+    const nextRoutines = base ? routines.map((r) => (r.id === base.id ? next : r)) : [...routines, next];
+    setBusy(busyKey);
     setFormError(null);
     setInvalidField(null);
     try {
-      await post('/api/routines', { routines: [...routines, next] });
-      setTitle('');
-      setText('');
-      setShowForm(false);
+      await post('/api/routines', { routines: nextRoutines });
+      closeForm();
     } catch (e) {
       setFormError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -123,15 +164,23 @@ export default function RoutinesPanel({ state }: Props) {
     }
   };
 
+  const saving = busy === (editingId ? `edit:${editingId}` : 'add');
+  const dayToggleClass = (active: boolean): string =>
+    `min-w-9 rounded-md border px-2 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+      active ? 'border-primary/60 bg-primary/15 text-primary' : 'border-input bg-background text-muted-foreground hover:text-foreground'
+    }`;
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex justify-end">
         <Button
           variant={showForm ? 'outline' : 'default'}
           onClick={() => {
-            setShowForm(!showForm);
-            setFormError(null);
-            setInvalidField(null);
+            if (showForm) closeForm();
+            else {
+              resetForm();
+              setShowForm(true);
+            }
           }}
           aria-expanded={showForm}
           aria-controls="routine-form"
@@ -151,13 +200,18 @@ export default function RoutinesPanel({ state }: Props) {
       {showForm && (
         <form
           id="routine-form"
+          ref={formRef}
+          aria-labelledby="routine-form-title"
           onSubmit={(e) => {
             e.preventDefault();
-            void add();
+            void submit();
           }}
           noValidate
           className="flex flex-col gap-3 rounded-xl border border-border bg-card p-3.5"
         >
+          <h2 id="routine-form-title" className="text-[0.88rem] font-semibold text-foreground">
+            {editingId ? 'Edit routine' : 'New routine'}
+          </h2>
           {formError && (
             <Alert variant="destructive" id="routine-form-error">
               <AlertDescription>{formError}</AlertDescription>
@@ -199,7 +253,7 @@ export default function RoutinesPanel({ state }: Props) {
               aria-describedby={invalidField === 'text' && formError ? 'routine-form-error' : undefined}
             />
           </label>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <label className="flex flex-col gap-1">
               <span className="field-label">Pod</span>
               <select
@@ -230,28 +284,143 @@ export default function RoutinesPanel({ state }: Props) {
                   ))}
               </select>
             </label>
-            <label className="flex flex-col gap-1">
-              <span className="field-label">Schedule</span>
-              <select className="select-field" value={kind} onChange={(e) => setKind(e.target.value as RoutineWhen['kind'])}>
-                <option value="daily">Daily</option>
-                <option value="weekdays">Weekdays</option>
-                <option value="weekly">Weekly · Monday</option>
-                <option value="hourly">Hourly · 09–17 weekdays</option>
-                <option value="minutes">Every 30 minutes</option>
-              </select>
-            </label>
-            {(kind === 'daily' || kind === 'weekdays' || kind === 'weekly') && (
+          </div>
+          <fieldset className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
+            <legend className="px-1 text-xs font-medium text-muted-foreground">Schedule</legend>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               <label className="flex flex-col gap-1">
-                <span className="field-label">Time</span>
-                <Input type="time" value={at} onChange={(e) => setAt(e.target.value)} className="font-mono text-base md:text-xs" />
+                <span className="field-label">Repeats</span>
+                <select
+                  className="select-field"
+                  value={sched.kind}
+                  onChange={(e) => updateSched({ kind: e.target.value as RoutineWhen['kind'] })}
+                >
+                  <option value="daily">Daily</option>
+                  <option value="weekdays">Weekdays</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="hourly">Hourly window</option>
+                  <option value="minutes">Every N minutes</option>
+                </select>
+              </label>
+              {(sched.kind === 'daily' || sched.kind === 'weekdays' || sched.kind === 'weekly') && (
+                <label className="flex flex-col gap-1">
+                  <span className="field-label">Time</span>
+                  <Input
+                    type="time"
+                    value={sched.at}
+                    onChange={(e) => updateSched({ at: e.target.value })}
+                    className="font-mono text-base md:text-xs"
+                  />
+                </label>
+              )}
+              {sched.kind === 'hourly' && (
+                <>
+                  <label className="flex flex-col gap-1">
+                    <span className="field-label">Every (hours)</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={24}
+                      step={1}
+                      value={sched.hourlyEvery}
+                      onFocus={(e) => e.currentTarget.select()}
+                      onChange={(e) => updateSched({ hourlyEvery: Number(e.target.value) })}
+                      className="font-mono text-base md:text-xs"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="field-label">From</span>
+                    <Input
+                      type="time"
+                      value={sched.from}
+                      onChange={(e) => updateSched({ from: e.target.value })}
+                      className="font-mono text-base md:text-xs"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="field-label">To</span>
+                    <Input
+                      type="time"
+                      value={sched.to}
+                      onChange={(e) => updateSched({ to: e.target.value })}
+                      className="font-mono text-base md:text-xs"
+                    />
+                  </label>
+                </>
+              )}
+              {sched.kind === 'minutes' && (
+                <label className="flex flex-col gap-1">
+                  <span className="field-label">Every (minutes)</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={sched.minutesEvery}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onChange={(e) => updateSched({ minutesEvery: Number(e.target.value) })}
+                    className="font-mono text-base md:text-xs"
+                  />
+                </label>
+              )}
+            </div>
+            {sched.kind === 'weekly' && (
+              <div className="flex flex-col gap-1">
+                <span className="field-label" id="routine-days-label">
+                  Days
+                </span>
+                <div role="group" aria-labelledby="routine-days-label" className="flex flex-wrap gap-1.5">
+                  {DAY_NAMES.map((name, index) => (
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={sched.days.includes(index)}
+                      onClick={() => updateSched({ days: toggleDay(sched.days, index) })}
+                      className={dayToggleClass(sched.days.includes(index))}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {sched.kind === 'hourly' && (
+              <label className="toggle-field w-fit" title="Only run Monday to Friday">
+                <input
+                  type="checkbox"
+                  className="size-3.5 accent-primary"
+                  checked={sched.weekdaysOnly}
+                  onChange={(e) => updateSched({ weekdaysOnly: e.target.checked })}
+                />
+                Weekdays only
               </label>
             )}
-          </div>
-          <div className="flex justify-end">
-            <Button type="submit" size="sm" className="h-8 gap-1.5" disabled={busy === 'add'}>
-              <Icon name="plus" size={13} />
-              {busy === 'add' ? 'Adding…' : 'Add routine'}
-            </Button>
+            {schedulePreview.when && (
+              <p className="text-xs text-muted-foreground" aria-live="polite">
+                {describeWhen(schedulePreview.when)}
+              </p>
+            )}
+          </fieldset>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="toggle-field" title="When off, the routine reports without opening a branch for approval">
+              <input
+                type="checkbox"
+                className="size-3.5 accent-primary"
+                checked={needsOk}
+                onChange={(e) => setNeedsOk(e.target.checked)}
+              />
+              Wait for approval
+            </label>
+            <div className="flex items-center gap-2">
+              {editingId && (
+                <Button type="button" variant="outline" size="sm" className="h-8" onClick={closeForm} disabled={saving}>
+                  Cancel
+                </Button>
+              )}
+              <Button type="submit" size="sm" className="h-8 gap-1.5" disabled={saving}>
+                <Icon name={editingId ? 'check' : 'plus'} size={13} />
+                {editingId ? (saving ? 'Saving…' : 'Save changes') : saving ? 'Adding…' : 'Add routine'}
+              </Button>
+            </div>
           </div>
         </form>
       )}
@@ -289,13 +458,17 @@ export default function RoutinesPanel({ state }: Props) {
                   )}
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
-                  {describe(r.when)} · {departmentLabel(r.dept)} / {agentDisplayName(agents.find((a) => a.id === r.agent)?.name ?? r.agent)} ·{' '}
+                  {describeWhen(r.when)} · {departmentLabel(r.dept)} / {agentDisplayName(agents.find((a) => a.id === r.agent)?.name ?? r.agent)} ·{' '}
                   {r.needsOk === false ? 'reports without OK' : 'waits for approval'}
                   {r.team ? ' · team' : ''}
                 </div>
                 <p className="mt-2 text-[0.8rem] leading-relaxed text-foreground/80">{r.text}</p>
               </div>
               <div className="flex flex-none flex-wrap items-center gap-1.5">
+                <Button size="sm" variant="outline" disabled={busy !== null} onClick={() => openEdit(r)} className="gap-1.5" aria-label={`Edit ${r.title}`}>
+                  <Icon name="edit" size={12} />
+                  Edit
+                </Button>
                 <Button size="sm" variant="outline" disabled={busy !== null || r.paused || running} onClick={() => void act(r.id, 'run')} className="gap-1.5">
                   <Icon name="play" size={12} />
                   Run now

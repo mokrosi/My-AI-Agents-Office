@@ -19,6 +19,7 @@ export type IconName =
   | 'play'
   | 'pause'
   | 'trash'
+  | 'edit'
   | 'external'
   | 'send'
   | 'chevronDown'
@@ -145,6 +146,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M6.6 7l.9 12.2h9l.9-12.2" />
       <path d="M10 11v4.6" />
       <path d="M14 11v4.6" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-3-3L5 17v3Z" />
+      <path d="M13.5 8.5l2 2" />
     </>
   ),
   external: (
