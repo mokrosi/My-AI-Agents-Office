@@ -53,8 +53,8 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   the file changes.
 - **Engineering brain & skills** — markdown notes with wiki links (`brain/`) and reusable skill
   playbooks (`skills/`) bound to seats or pods, with brain overrides and prompt injection.
-- **Projects UI** — add/remove local git repositories at runtime; saved to
-  `office.config.local.json`.
+- **Projects UI** — add/remove local git repositories (with an optional default branch) at
+  runtime; saved to `office.config.local.json`.
 - **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: a company floor with city
   glazing, a video wall showing live office numbers, a glass boardroom and server room, reception,
   pantry, phone booths and five colour-coded pod carpets holding 22 dual-monitor workstations. Each provider has a distinct
@@ -144,7 +144,9 @@ Open **Projects** in the UI and add the absolute path to a local git repository 
 ```
 
 You can also put projects directly in `office.config.json`. Then open **Office**, pick the pod /
-seat / project in the composer and assign a task.
+seat / project in the composer and assign a task. If your repository's default branch is not
+`main` or `master` (for example `trunk` or `develop`), set it in the optional default branch
+field so the office treats it as the base branch rather than a feature branch.
 
 ### Development
 

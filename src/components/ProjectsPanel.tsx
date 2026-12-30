@@ -15,6 +15,7 @@ interface Props {
 export default function ProjectsPanel({ config }: Props) {
   const [name, setName] = useState('');
   const [path, setPath] = useState('');
+  const [defaultBranch, setDefaultBranch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<'name' | 'path' | null>(null);
@@ -40,9 +41,14 @@ export default function ProjectsPanel({ config }: Props) {
     setError(null);
     setInvalidField(null);
     try {
-      await post('/api/projects', { name: name.trim(), path: path.trim() });
+      await post('/api/projects', {
+        name: name.trim(),
+        path: path.trim(),
+        ...(defaultBranch.trim() ? { defaultBranch: defaultBranch.trim() } : {}),
+      });
       setName('');
       setPath('');
+      setDefaultBranch('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -78,7 +84,7 @@ export default function ProjectsPanel({ config }: Props) {
         noValidate
         className="rounded-xl border border-border bg-card p-3.5"
       >
-        <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_auto] md:items-end">
+        <div className="grid gap-2.5 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.5fr)_minmax(0,0.8fr)_auto] md:items-end">
           <label className="flex flex-col gap-1">
             <span className="field-label">Name</span>
             <Input
@@ -114,6 +120,16 @@ export default function ProjectsPanel({ config }: Props) {
               className="font-mono text-base md:text-xs"
             />
           </label>
+          <label className="flex flex-col gap-1">
+            <span className="field-label">Default branch (optional)</span>
+            <Input
+              value={defaultBranch}
+              onChange={(e) => setDefaultBranch(e.target.value)}
+              placeholder="main / master"
+              maxLength={160}
+              className="font-mono text-base md:text-xs"
+            />
+          </label>
           <Button type="submit" disabled={busy} className="h-9 gap-2 md:h-8">
             <Icon name="plus" size={14} />
             {busy ? 'Adding…' : 'Add project'}
@@ -134,6 +150,11 @@ export default function ProjectsPanel({ config }: Props) {
                 <div className="flex flex-wrap items-center gap-2">
                   <strong className="text-[0.85rem] font-medium text-foreground">{p.name}</strong>
                   <span className="chip">id: {p.id}</span>
+                  {p.defaultBranch && (
+                    <span className="chip" title="Tasks treat this branch as the repository default">
+                      default branch: {p.defaultBranch}
+                    </span>
+                  )}
                 </div>
                 <div className="mt-1 font-mono text-xs break-all text-muted-foreground">{p.path}</div>
               </div>

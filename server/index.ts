@@ -519,12 +519,23 @@ export function startServer(root: string = ROOT): http.Server {
         const projectPath = String(body.path ?? '').trim();
         if (!name) return sendJson(res, 400, { error: 'Project name is required.' });
         if (!projectPath) return sendJson(res, 400, { error: 'Project path is required.' });
+        let defaultBranch: string | undefined;
+        if (body.defaultBranch !== undefined && body.defaultBranch !== null) {
+          if (typeof body.defaultBranch !== 'string') return sendJson(res, 400, { error: 'Default branch must be a branch name.' });
+          const trimmedBranch = body.defaultBranch.trim();
+          if (trimmedBranch) {
+            if (trimmedBranch.length > 160 || /[\s\u0000-\u001f\u007f]/.test(trimmedBranch)) {
+              return sendJson(res, 400, { error: 'Default branch must be a single branch name like main or develop.' });
+            }
+            defaultBranch = trimmedBranch;
+          }
+        }
         const abs = path.isAbsolute(projectPath) ? projectPath : path.resolve(root, projectPath);
         if (!fs.existsSync(abs)) return sendJson(res, 400, { error: `Folder does not exist: ${abs}` });
         if (!fs.existsSync(path.join(abs, '.git'))) return sendJson(res, 400, { error: `Folder is not a git repository: ${abs}` });
         const id = slug(String(body.id || name));
         if (config.projects.some((p) => p.id === id)) return sendJson(res, 400, { error: `A project with id "${id}" already exists.` });
-        const project: Project = { id, name, path: projectPath, ...(body.defaultBranch ? { defaultBranch: String(body.defaultBranch) } : {}) };
+        const project: Project = { id, name, path: projectPath, ...(defaultBranch ? { defaultBranch } : {}) };
         config.projects.push(project);
         saveLocalProjects(config.projects);
         office.broadcast();

@@ -48,12 +48,13 @@ The office SHALL manage configured git projects through the Projects API and per
 
 #### Scenario: Adding a project
 
-- **WHEN** the owner adds a project with a name and a path that exists and is a git repository
-- **THEN** the project is stored with a URL-safe unique id and appears in the office state
+- **WHEN** the owner adds a project with a name, a path that exists and is a git repository and an optional default branch
+- **THEN** the project is stored with a URL-safe unique id, the trimmed default branch when given, and appears in the office state
+- **AND** the Projects tab lets the owner enter that optional default branch and shows it on the project card
 
 #### Scenario: Rejecting an invalid project
 
-- **WHEN** a project name or path is missing, the folder does not exist, the folder is not a git repository, or the derived id already exists
+- **WHEN** a project name or path is missing, the folder does not exist, the folder is not a git repository, the derived id already exists, or the default branch contains whitespace
 - **THEN** the request is rejected with a clear error and configuration is unchanged
 
 #### Scenario: Removing a project
