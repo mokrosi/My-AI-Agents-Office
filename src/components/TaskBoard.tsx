@@ -156,19 +156,21 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
               aria-label="Search tasks"
               className="min-w-0 flex-1"
             />
-            <select
-              className="select-field w-[8.75rem] flex-none"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | (typeof TASK_STATUS_OPTIONS)[number])}
-              aria-label="Filter by status"
-            >
-              <option value="all">Any status</option>
-              {TASK_STATUS_OPTIONS.map((status) => (
-                <option key={status} value={status}>
-                  {statusLabel(status)}
-                </option>
-              ))}
-            </select>
+            <div className="w-[8.75rem] flex-none">
+              <select
+                className="select-field"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'all' | (typeof TASK_STATUS_OPTIONS)[number])}
+                aria-label="Filter by status"
+              >
+                <option value="all">Any status</option>
+                {TASK_STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {statusLabel(status)}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex rounded-lg border border-border bg-background p-0.5" role="group" aria-label="Task filter">
