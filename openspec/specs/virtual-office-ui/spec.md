@@ -216,6 +216,15 @@ consistent dark styling, accessible controls and visible system status.
 - **THEN** the document includes a title, description, dark colour-scheme declaration, favicon
   reference, web manifest and a local-only indexing directive
 
+#### Scenario: Static asset delivery
+
+- **WHEN** a browser or client requests the built UI, a hashed asset under `/assets/`, or sends a
+  HEAD request
+- **THEN** hashed assets are served with a one-year immutable cache header and content length,
+  while the HTML shell, web manifest and other unhashed files are served with no-cache
+- **AND** HEAD responses return the same headers as GET without a body, and the web manifest uses
+  a JSON manifest content type
+
 #### Scenario: Keyboard and motion accessibility
 
 - **WHEN** a keyboard user tabs through the shell

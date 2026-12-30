@@ -20,6 +20,7 @@ const MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -304,7 +305,7 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
   res.end(JSON.stringify(data));
 }
 
-function serveStatic(root: string, pathname: string, res: http.ServerResponse): boolean {
+function serveStatic(root: string, pathname: string, res: http.ServerResponse, headOnly: boolean): boolean {
   const dist = path.join(root, 'dist');
   if (!fs.existsSync(dist)) return false;
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
@@ -313,8 +314,15 @@ function serveStatic(root: string, pathname: string, res: http.ServerResponse): 
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
   if (!fs.existsSync(file)) return false;
   const ext = path.extname(file).toLowerCase();
-  res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  const relFile = path.relative(dist, file).split(path.sep).join('/');
+  const headers = {
+    'content-type': MIME[ext] ?? 'application/octet-stream',
+    'content-length': String(fs.statSync(file).size),
+    'cache-control': relFile.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+  };
+  res.writeHead(200, headers);
+  if (headOnly) res.end();
+  else fs.createReadStream(file).pipe(res);
   return true;
 }
 
@@ -553,9 +561,14 @@ export function startServer(root: string = ROOT): http.Server {
       }
 
       if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found.' });
-      if (method === 'GET' && serveStatic(root, pathname, res)) return;
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Coding Agents Office API is running. Build the UI with `npm run build` or run `npm run dev`.');
+      if ((method === 'GET' || method === 'HEAD') && serveStatic(root, pathname, res, method === 'HEAD')) return;
+      const fallback = 'Coding Agents Office API is running. Build the UI with `npm run build` or run `npm run dev`.';
+      res.writeHead(200, {
+        'content-type': 'text/plain; charset=utf-8',
+        'content-length': String(Buffer.byteLength(fallback)),
+        'cache-control': 'no-store',
+      });
+      res.end(method === 'HEAD' ? undefined : fallback);
     } catch (e) {
       sendJson(res, 400, { error: e instanceof Error ? e.message : String(e) });
     }
