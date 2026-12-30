@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -6,6 +6,7 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { startServer } from '../server/index.ts';
 import { ROOT } from '../server/config.ts';
+import { PROVIDER_LIST } from '../shared/providers.ts';
 
 const tmpDirs: string[] = [];
 
@@ -22,6 +23,7 @@ async function freePort(): Promise<number> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const dir of tmpDirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -37,6 +39,14 @@ describe('project API', () => {
     fs.writeFileSync(path.join(root, 'routines.json'), JSON.stringify({ routines: [] }));
     const repo = path.join(root, 'repo');
     fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    for (const provider of PROVIDER_LIST) {
+      const script = path.join(bin, provider.command);
+      fs.writeFileSync(script, '#!/bin/sh\necho 1.2.3\n');
+      fs.chmodSync(script, 0o755);
+    }
+    vi.stubEnv('PATH', `${bin}:/usr/bin:/bin`);
 
     const server = startServer(root);
     try {
@@ -62,7 +72,10 @@ describe('project API', () => {
       const stateAfter = (await (await fetch(`${base}/api/state`)).json()) as { config: { projects: unknown[] } };
       expect(stateAfter.config.projects).toEqual([]);
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
     }
   });
 });
