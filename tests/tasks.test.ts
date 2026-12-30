@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { TaskStore, resolveProviderModel, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
+import { TaskStore, isDefaultBranch, resolveProviderModel, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
 import { LiveTracker } from '../server/live.ts';
 import { normalizeConfig, type ResolvedConfig } from '../server/config.ts';
 import { loadRoster } from '../server/roster.ts';
@@ -193,6 +193,68 @@ describe('TaskStore', () => {
     expect(approved.prUrl).toBe('https://github.com/example/app/pull/1');
     expect(runner.pushes).toEqual([{ cwd: repo, branch: 'feat/add-test', openPr: true }]);
     await expect(store.approve(task.id)).rejects.toThrow(/only tasks waiting for approval/);
+  });
+
+  it('detects the remote default branch when defaultBranch is unset and refuses to push it', async () => {
+    const repo = makeRepo();
+    git(repo, ['checkout', '-b', 'develop']);
+    git(repo, ['branch', '-D', 'main']);
+    git(repo, ['remote', 'add', 'origin', 'https://example.invalid/app.git']);
+    git(repo, ['update-ref', 'refs/remotes/origin/develop', 'HEAD']);
+    git(repo, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/develop']);
+    expect(isDefaultBranch(repo, {}, 'develop')).toBe(true);
+    expect(isDefaultBranch(repo, {}, 'feat/develop-fix')).toBe(false);
+    expect(isDefaultBranch(repo, { defaultBranch: 'trunk' }, 'trunk')).toBe(true);
+
+    const runner = makeRunner(repo);
+    runner.behavior = async () => {
+      fs.writeFileSync(path.join(repo, 'change.txt'), 'changed\n');
+      git(repo, ['add', '.']);
+      git(repo, ['commit', '-m', 'commit on develop']);
+      return { ok: true, output: 'Committed on develop.' };
+    };
+    const { store, dir } = makeStore(repo, runner);
+    const task = store.create({ text: 'Make a change', dept: 'engineering' });
+    await settle(store);
+    const afterRun = store.get(task.id)!;
+    expect(afterRun.status).toBe('waiting_approval');
+    expect(afterRun.branch).toBeUndefined();
+    expect(afterRun.approval?.reason).toMatch(/directly on "develop"/);
+    const approved = await store.approve(task.id);
+    expect(approved.status).toBe('done');
+    expect(runner.pushes).toHaveLength(0);
+
+    // A persisted waiting task whose branch is a detected default branch must not push either.
+    const tasksFile = path.join(dir, 'data', 'tasks.json');
+    fs.writeFileSync(
+      tasksFile,
+      JSON.stringify({
+        tasks: [
+          {
+            id: 'legacy-develop',
+            title: 'Legacy',
+            text: 'x',
+            dept: 'engineering',
+            agent: 'techlead',
+            projectId: 'app',
+            status: 'waiting_approval',
+            source: 'user',
+            createdAt: 1,
+            branch: 'develop',
+            approval: { reason: 'Branch "develop" is ready.', branch: 'develop', requestedAt: 1 },
+            logs: [],
+            sessions: [],
+          },
+        ],
+      }),
+    );
+    store.load();
+    const refused = await store.approve('legacy-develop');
+    expect(refused.status).toBe('failed');
+    expect(refused.error).toMatch(/default branch/i);
+    expect(refused.approval).toBeUndefined();
+    expect(refused.decision).toBeUndefined();
+    expect(runner.pushes).toHaveLength(0);
   });
 
   it('finishes read-only tasks without waiting for approval and rejects dirty main', async () => {

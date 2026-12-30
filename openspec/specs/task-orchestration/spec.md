@@ -165,6 +165,16 @@ The server SHALL approve a task at most once and only for the commit that was of
 - **WHEN** the branch has new commits since approval was requested
 - **THEN** nothing is pushed and the owner is asked to review and approve again
 
+#### Scenario: Detected default branch is never pushed
+
+- **WHEN** a run or an approval targets a branch that is a known default branch — `main`, `master`,
+  `HEAD`, the project's configured `defaultBranch`, a remote `origin/HEAD` target, or git's
+  `init.defaultBranch` — even when `project.defaultBranch` is not set
+- **THEN** the run treats commits on it as work on the default branch and does not offer it as a
+  feature branch to push
+- **AND** an approval request for such a branch fails the task with an explanatory error, clears
+  the approval and does not call the push or pull-request runner
+
 #### Scenario: Commits on the default branch
 
 - **WHEN** a run adds commits directly to the project's default branch

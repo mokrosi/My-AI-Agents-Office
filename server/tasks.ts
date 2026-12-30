@@ -96,6 +96,26 @@ function titleFromText(text: string): string {
   return firstLine.length > 80 ? `${firstLine.slice(0, 77)}...` : firstLine;
 }
 
+/** Branch names that are default branches for this repo: common names, configured, remote HEAD and init.defaultBranch. */
+export function defaultBranchNames(cwd: string, project: Pick<Project, 'defaultBranch'>): Set<string> {
+  const names = new Set(['main', 'master', 'HEAD']);
+  if (project.defaultBranch) names.add(project.defaultBranch);
+  const initDefault = git(cwd, ['config', '--get', 'init.defaultBranch']);
+  if (initDefault) names.add(initDefault);
+  const remotes = git(cwd, ['remote']);
+  for (const line of remotes?.split('\n') ?? []) {
+    const remote = line.trim();
+    if (!remote) continue;
+    const head = git(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
+    if (head?.startsWith(`${remote}/`)) names.add(head.slice(remote.length + 1));
+  }
+  return names;
+}
+
+export function isDefaultBranch(cwd: string, project: Pick<Project, 'defaultBranch'>, branch: string): boolean {
+  return defaultBranchNames(cwd, project).has(branch);
+}
+
 let counter = 0;
 function newTaskId(now: number): string {
   counter = (counter + 1) % 1000;
@@ -343,6 +363,16 @@ export class TaskStore {
       return task;
     }
     const cwd = resolveProjectPath(config, project);
+    if (isDefaultBranch(cwd, project, task.branch)) {
+      task.status = 'failed';
+      task.error = `Branch "${task.branch}" is a default branch for ${project.name}; the office will not push default branches.`;
+      task.finishedAt = this.now();
+      delete task.approval;
+      delete task.decision;
+      this.log(task, 'error', task.error);
+      this.changed();
+      return task;
+    }
     const head = git(cwd, ['rev-parse', `refs/heads/${task.branch}`]);
     if (task.approval?.sha && head !== task.approval.sha) {
       // The owner approved what they reviewed, not whatever landed on the branch since.
@@ -502,7 +532,7 @@ export class TaskStore {
     task.output = finalOutput.trim();
     const branch = git(cwd, ['branch', '--show-current']);
     const dirty = (git(cwd, ['status', '--porcelain']) ?? '').length > 0;
-    const onDefault = !branch || branch === 'main' || branch === 'master' || branch === 'HEAD' || branch === project.defaultBranch;
+    const onDefault = !branch || isDefaultBranch(cwd, project, branch);
     // Compare with where this branch was, not with whichever branch was checked out at the start.
     const tipBefore = branch && branch !== 'HEAD' ? tipsBefore.get(branch) : headBefore;
     const committedOnDefault = onDefault && Boolean(tipBefore) && git(cwd, ['rev-parse', 'HEAD']) !== tipBefore;

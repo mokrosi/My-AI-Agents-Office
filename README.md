@@ -199,9 +199,13 @@ npm run dev          # http://127.0.0.1:5173
    - uncommitted changes → `waiting_approval` explaining what was left dirty (approving closes it
      without pushing);
    - no changes on the default branch → `done`.
+   Default branches include `main`, `master`, `HEAD`, the project's optional `defaultBranch`, the
+   remote's `origin/HEAD` target and git's `init.defaultBranch`, so a detected `trunk` or
+   `develop` default branch is never offered for push even if `defaultBranch` is unset.
 5. **Approve / reject** — approving a branch task runs `git push -u origin <branch>` and, when
    enabled, `gh pr create --fill --head <branch>` **from the server**, then stores the PR URL on
-   the task. Rejecting marks the task rejected and never touches the remote.
+   the task. Approving a task whose branch is now a known default branch fails without pushing.
+   Rejecting marks the task rejected and never touches the remote.
 6. **Persistence** — tasks live in `data/tasks.json`, keeping the newest 100 finished tasks while
    preserving active and approval-pending tasks. Log bursts are coalesced briefly before writing
    while structural task changes write immediately. A task that was `running` when the server
