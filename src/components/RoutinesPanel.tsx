@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Agent, DepartmentId, OfficeState, Routine, RoutineWhen } from '../../shared/types.ts';
+import type { Agent, DepartmentId, OfficeState, ProviderId, Routine, RoutineWhen } from '../../shared/types.ts';
+import { PROVIDER_LIST, PROVIDERS, defaultModelFor, isValidModelForProvider, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { DAY_NAMES, describeWhen } from '../../shared/routine-schedule.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentLabel, DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName, routineId } from '../format.ts';
+import { providerAvailable, providerOptionLabel } from '../providerStatus.ts';
 import { buildWhen, defaultScheduleDraft, draftFromWhen, toggleDay, type ScheduleDraft } from '../routineDraft.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
@@ -20,11 +22,11 @@ interface Props {
 const NEXT_RUN_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' });
 
 export default function RoutinesPanel({ state }: Props) {
-  const { routines, routineState, tasks, now } = state;
+  const { routines, routineState, tasks, now, config, providers } = state;
   const agents: Agent[] = state.roster.agents;
   const [actionError, setActionError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [invalidField, setInvalidField] = useState<'title' | 'text' | null>(null);
+  const [invalidField, setInvalidField] = useState<'title' | 'text' | 'schedule' | 'project' | 'model' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -32,6 +34,10 @@ export default function RoutinesPanel({ state }: Props) {
   const [text, setText] = useState('');
   const [dept, setDept] = useState<DepartmentId>('maintenance');
   const [agentId, setAgentId] = useState('');
+  const [team, setTeam] = useState(false);
+  const [projectId, setProjectId] = useState('');
+  const [provider, setProvider] = useState<'' | ProviderId>('');
+  const [model, setModel] = useState('');
   const [sched, setSched] = useState<ScheduleDraft>(defaultScheduleDraft);
   const [needsOk, setNeedsOk] = useState(true);
   const [confirmDelete, setConfirmDelete] = useState<Routine | null>(null);
@@ -39,6 +45,11 @@ export default function RoutinesPanel({ state }: Props) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
+  const members = agents.filter((a) => a.department === dept);
+  const lead = members.find((a) => a.lead) ?? members[0];
+  const effectiveAgent = team ? lead : (agentId ? agents.find((a) => a.id === agentId) : undefined) ?? lead;
+  const seatRun = resolveSeatProvider(effectiveAgent, config);
+  const effectiveProvider = provider || seatRun.provider;
   const schedulePreview = buildWhen(sched);
 
   useEffect(() => {
@@ -53,6 +64,10 @@ export default function RoutinesPanel({ state }: Props) {
     setText('');
     setDept('maintenance');
     setAgentId('');
+    setTeam(false);
+    setProjectId('');
+    setProvider('');
+    setModel('');
     setSched(defaultScheduleDraft());
     setNeedsOk(true);
     setFormError(null);
@@ -71,6 +86,10 @@ export default function RoutinesPanel({ state }: Props) {
     setText(r.text);
     setDept(r.dept);
     setAgentId(r.agent);
+    setTeam(r.team === true);
+    setProjectId(r.projectId ?? '');
+    setProvider(r.provider ?? '');
+    setModel(r.model ?? '');
     setSched(draftFromWhen(r.when));
     setNeedsOk(r.needsOk !== false);
     setFormError(null);
@@ -80,7 +99,10 @@ export default function RoutinesPanel({ state }: Props) {
 
   const updateSched = (patch: Partial<ScheduleDraft>): void => {
     setSched((s) => ({ ...s, ...patch }));
-    if (invalidField === null) setFormError(null);
+    if (invalidField === 'schedule') {
+      setInvalidField(null);
+      setFormError(null);
+    }
   };
 
   const act = async (id: string, action: 'run' | 'toggle'): Promise<void> => {
@@ -131,13 +153,24 @@ export default function RoutinesPanel({ state }: Props) {
     const { when, error: scheduleError } = buildWhen(sched);
     if (!when) {
       setFormError(scheduleError ?? 'Choose a valid schedule.');
+      setInvalidField('schedule');
       return;
     }
     const finalWhen: RoutineWhen = when;
-    const members = agents.filter((a) => a.department === dept);
-    const agent = agentId || members.find((a) => a.lead)?.id || members[0]?.id || '';
+    if (projectId && !config.projects.some((p) => p.id === projectId)) {
+      setFormError('Choose an existing project or leave it on the default project.');
+      setInvalidField('project');
+      return;
+    }
+    const agent = team ? (lead?.id ?? '') : agentId || lead?.id || members[0]?.id || '';
     if (!agent) {
       setFormError('Choose a seat for this routine.');
+      return;
+    }
+    const trimmedModel = model.trim();
+    if (trimmedModel && !isValidModelForProvider(effectiveProvider, trimmedModel)) {
+      setFormError(`Invalid model "${trimmedModel}" for ${effectiveProvider}.`);
+      setInvalidField('model');
       return;
     }
     const next: Routine = {
@@ -149,6 +182,14 @@ export default function RoutinesPanel({ state }: Props) {
       when: finalWhen,
       needsOk,
     };
+    delete next.team;
+    delete next.projectId;
+    delete next.provider;
+    delete next.model;
+    if (team) next.team = true;
+    if (projectId) next.projectId = projectId;
+    if (provider) next.provider = provider;
+    if (trimmedModel) next.model = trimmedModel;
     const nextRoutines = base ? routines.map((r) => (r.id === base.id ? next : r)) : [...routines, next];
     setBusy(busyKey);
     setFormError(null);
@@ -259,8 +300,14 @@ export default function RoutinesPanel({ state }: Props) {
                 className="select-field"
                 value={dept}
                 onChange={(e) => {
-                  setDept(e.target.value as DepartmentId);
-                  setAgentId('');
+                  const nextDept = e.target.value as DepartmentId;
+                  setDept(nextDept);
+                  if (team) {
+                    const nextMembers = agents.filter((a) => a.department === nextDept);
+                    setAgentId((nextMembers.find((a) => a.lead) ?? nextMembers[0])?.id ?? '');
+                  } else {
+                    setAgentId('');
+                  }
                 }}
               >
                 {DEPARTMENTS.map((d) => (
@@ -272,16 +319,110 @@ export default function RoutinesPanel({ state }: Props) {
             </label>
             <label className="flex flex-col gap-1">
               <span className="field-label">Seat</span>
-              <select className="select-field" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
+              <select
+                className="select-field"
+                value={team ? (lead?.id ?? '') : agentId}
+                onChange={(e) => setAgentId(e.target.value)}
+                disabled={team}
+              >
                 <option value="">Lead (auto)</option>
-                {agents
-                  .filter((a) => a.department === dept)
-                  .map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {agentDisplayName(a.name)}
-                    </option>
-                  ))}
+                {members.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {agentDisplayName(a.name)}
+                  </option>
+                ))}
               </select>
+            </label>
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+            <label className="flex flex-col gap-1">
+              <span className="field-label">Project</span>
+              <select
+                className="select-field"
+                value={projectId}
+                onChange={(e) => {
+                  setProjectId(e.target.value);
+                  if (invalidField === 'project') {
+                    setInvalidField(null);
+                    setFormError(null);
+                  }
+                }}
+                aria-invalid={invalidField === 'project'}
+                aria-describedby={invalidField === 'project' && formError ? 'routine-form-error' : undefined}
+              >
+                <option value="">Default project</option>
+                {config.projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="field-label">CLI</span>
+              <select
+                className="select-field"
+                value={provider}
+                onChange={(e) => {
+                  setProvider(e.target.value as '' | ProviderId);
+                  setModel('');
+                  if (invalidField === 'model') {
+                    setInvalidField(null);
+                    setFormError(null);
+                  }
+                }}
+              >
+                <option value="">
+                  Seat default (
+                  {providerOptionLabel(
+                    PROVIDERS[seatRun.provider].shortLabel,
+                    providerAvailable(providers, seatRun.provider),
+                  )}
+                  )
+                </option>
+                {PROVIDER_LIST.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {providerOptionLabel(p.label, providerAvailable(providers, p.id))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <span className="field-label">Model</span>
+              <Input
+                list="routine-models"
+                value={model}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  if (invalidField === 'model') {
+                    setInvalidField(null);
+                    setFormError(null);
+                  }
+                }}
+                placeholder={`Default: ${modelLabel(provider ? defaultModelFor(provider) : seatRun.model)}`}
+                aria-invalid={invalidField === 'model'}
+                aria-describedby={invalidField === 'model' && formError ? 'routine-form-error' : undefined}
+                className="font-mono text-base md:text-xs"
+              />
+              <datalist id="routine-models">
+                {PROVIDERS[effectiveProvider].models.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </label>
+            <label className="toggle-field self-end" title={`The pod lead plus up to ${config.teams.max - 1} specialists`}>
+              <input
+                type="checkbox"
+                className="size-3.5 accent-primary"
+                checked={team}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setTeam(checked);
+                  if (checked && lead) setAgentId(lead.id);
+                }}
+                disabled={!config.teams.enabled}
+              />
+              Team run
             </label>
           </div>
           <fieldset className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
@@ -475,6 +616,10 @@ export default function RoutinesPanel({ state }: Props) {
                   {describeWhen(r.when)} · {departmentLabel(r.dept)} / {agentDisplayName(agents.find((a) => a.id === r.agent)?.name ?? r.agent)} ·{' '}
                   {r.needsOk === false ? 'reports without OK' : 'waits for approval'}
                   {r.team ? ' · team' : ''}
+                  {r.projectId ? ` · ${config.projects.find((p) => p.id === r.projectId)?.name ?? r.projectId}` : ''}
+                  {r.provider || r.model
+                    ? ` · ${r.provider ? PROVIDERS[r.provider]?.shortLabel ?? r.provider : 'Seat CLI'}${r.model ? ` / ${r.model}` : ''}`
+                    : ''}
                 </div>
                 <p className="mt-2 text-[0.8rem] leading-relaxed text-foreground/80">{r.text}</p>
               </div>
