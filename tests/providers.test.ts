@@ -48,6 +48,7 @@ describe('provider catalogue', () => {
     }
     expect(PROVIDERS.claude.command).toBe('claude');
     expect(PROVIDERS.cursor.command).toBe('cursor-agent');
+    expect(PROVIDER_LIST.filter((p) => p.supportsEffort).map((p) => p.id)).toEqual(['claude', 'codex', 'agy']);
   });
 
   it('validates and normalizes models per provider', () => {
@@ -113,6 +114,51 @@ async function freePort(): Promise<number> {
   });
 }
 
+describe('provider re-check API', () => {
+  it('re-probes CLIs on demand and updates the state snapshot', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'co-recheck-'));
+    tmpDirs.push(root);
+    const port = await freePort();
+    fs.writeFileSync(path.join(root, 'office.config.json'), JSON.stringify({ name: 'Recheck Test', port, projects: [] }));
+    fs.copyFileSync(path.join(ROOT, 'office.agents.json'), path.join(root, 'office.agents.json'));
+    fs.mkdirSync(path.join(root, 'brain'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'brain', 'note.md'), '# Note\n\nHello.\n');
+    fs.writeFileSync(path.join(root, 'routines.json'), JSON.stringify({ routines: [] }));
+    const bin = path.join(root, 'bin');
+    fs.mkdirSync(bin);
+    vi.stubEnv('PATH', bin);
+    const server = startServer(root);
+    try {
+      await once(server, 'listening');
+      const base = `http://127.0.0.1:${port}`;
+      const stateOf = async () =>
+        (await (await fetch(`${base}/api/state`)).json()) as { providers: { id: string; available: boolean; version?: string }[] };
+      const initial = await stateOf();
+      expect(initial.providers.every((p) => !p.available)).toBe(true);
+
+      const script = path.join(bin, PROVIDERS.claude.command);
+      fs.writeFileSync(script, '#!/bin/sh\necho claude-cli 2.0.0\n');
+      fs.chmodSync(script, 0o755);
+      const recheck = await fetch(`${base}/api/providers/recheck`, { method: 'POST' });
+      expect(recheck.status).toBe(200);
+      const result = (await recheck.json()) as { providers: { id: string; available: boolean; version?: string }[] };
+      expect(result.providers.find((p) => p.id === 'claude')).toMatchObject({ available: true, version: 'claude-cli 2.0.0' });
+      const after = await stateOf();
+      expect(after.providers.find((p) => p.id === 'claude')).toMatchObject({ available: true, version: 'claude-cli 2.0.0' });
+
+      fs.rmSync(script);
+      const recheck2 = await fetch(`${base}/api/providers/recheck`, { method: 'POST' });
+      const result2 = (await recheck2.json()) as { providers: { id: string; available: boolean }[] };
+      expect(result2.providers.find((p) => p.id === 'claude')?.available).toBe(false);
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+  });
+});
+
 describe('provider API persistence', () => {
   it('updates the office default provider and seat overrides through local override files', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'co-api-'));
@@ -161,6 +207,16 @@ describe('provider API persistence', () => {
       expect(localAgents.agents).toContainEqual(expect.objectContaining({ id: 'backend', provider: 'cursor', model: 'auto' }));
       const state2 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; provider?: string; model?: string }[] } };
       expect(state2.roster.agents.find((a) => a.id === 'backend')).toMatchObject({ provider: 'cursor', model: 'auto' });
+
+      const badEffort = await postJson('/api/agents/backend', { effort: 'extreme' });
+      expect(badEffort.status).toBe(400);
+      const okEffort = await postJson('/api/agents/backend', { effort: 'high' });
+      expect(okEffort.status).toBe(200);
+      const state3 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; effort?: string }[] } };
+      expect(state3.roster.agents.find((a) => a.id === 'backend')?.effort).toBe('high');
+      await postJson('/api/agents/backend', { effort: '' });
+      const state4 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; effort?: string }[] } };
+      expect(state4.roster.agents.find((a) => a.id === 'backend')?.effort).toBeUndefined();
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

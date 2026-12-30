@@ -4,6 +4,7 @@ import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Agent, AgentStatus, DepartmentId, EffortId, OfficeState, Project, ProviderId, Routine, RoutineRunState, SkillSummary, WsMessage } from '../shared/types.ts';
 import { isProviderId, isValidModelForProvider, normalizeModelForProvider } from '../shared/providers.ts';
+import { normalizeDefaultBranch } from '../shared/project.ts';
 import { loadConfig, readJson, resolveProjectPath, ROOT, slug, type ResolvedConfig } from './config.ts';
 import { EFFORTS, loadRoster, validateRoster } from './roster.ts';
 import { loadBrain, readBrainNote } from './brain.ts';
@@ -20,6 +21,7 @@ const MIME: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -70,6 +72,7 @@ export interface OfficeRuntime {
   agents: Agent[];
   roster: { agents: Agent[]; problems: string[] };
   providers: ReturnType<typeof probeProviders>;
+  recheckProviders: () => ReturnType<typeof probeProviders>;
   skills: SkillSummary[];
   tasks: TaskStore;
   live: LiveTracker;
@@ -89,7 +92,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
   const brain = loadBrain(config.brainPath);
   const live = new LiveTracker();
   const agentStatus: Record<string, AgentStatus> = {};
-  const providers = probeProviders();
+  let providers = probeProviders();
   const routineStateFile = path.join(root, 'data', 'routines.json');
   const routineState: Record<string, RoutineRunState> = readJson<{ state?: Record<string, RoutineRunState> }>(routineStateFile, { state: {} }).state ?? {};
   let routines: Routine[] = loadRoutines(root).routines;
@@ -247,7 +250,14 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
     config,
     agents,
     roster,
-    providers,
+    get providers() {
+      return providers;
+    },
+    recheckProviders: () => {
+      providers = probeProviders();
+      broadcast();
+      return providers;
+    },
     skills,
     tasks,
     live,
@@ -266,6 +276,7 @@ export function createOffice(root: string = ROOT): OfficeRuntime {
       broadcast();
     },
     close: () => {
+      tasks.flush();
       runner.stopAll();
       clearInterval(interval);
       if (broadcastTimer) clearTimeout(broadcastTimer);
@@ -304,7 +315,7 @@ function sendJson(res: http.ServerResponse, status: number, data: unknown): void
   res.end(JSON.stringify(data));
 }
 
-function serveStatic(root: string, pathname: string, res: http.ServerResponse): boolean {
+function serveStatic(root: string, pathname: string, res: http.ServerResponse, headOnly: boolean): boolean {
   const dist = path.join(root, 'dist');
   if (!fs.existsSync(dist)) return false;
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
@@ -313,8 +324,15 @@ function serveStatic(root: string, pathname: string, res: http.ServerResponse): 
   if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, 'index.html');
   if (!fs.existsSync(file)) return false;
   const ext = path.extname(file).toLowerCase();
-  res.writeHead(200, { 'content-type': MIME[ext] ?? 'application/octet-stream' });
-  fs.createReadStream(file).pipe(res);
+  const relFile = path.relative(dist, file).split(path.sep).join('/');
+  const headers = {
+    'content-type': MIME[ext] ?? 'application/octet-stream',
+    'content-length': String(fs.statSync(file).size),
+    'cache-control': relFile.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+  };
+  res.writeHead(200, headers);
+  if (headOnly) res.end();
+  else fs.createReadStream(file).pipe(res);
   return true;
 }
 
@@ -439,6 +457,10 @@ export function startServer(root: string = ROOT): http.Server {
         return sendJson(res, 201, { task });
       }
 
+      if (pathname === '/api/providers/recheck' && method === 'POST') {
+        const providers = office.recheckProviders();
+        return sendJson(res, 200, { providers });
+      }
       if (pathname === '/api/providers/default' && method === 'POST') {
         const body = (await readBody(req)) as { provider?: unknown; model?: unknown };
         if (!isProviderId(body.provider)) return sendJson(res, 400, { error: 'Unknown provider.' });
@@ -519,18 +541,57 @@ export function startServer(root: string = ROOT): http.Server {
         const projectPath = String(body.path ?? '').trim();
         if (!name) return sendJson(res, 400, { error: 'Project name is required.' });
         if (!projectPath) return sendJson(res, 400, { error: 'Project path is required.' });
+        const branchResult = normalizeDefaultBranch(body.defaultBranch);
+        if (!branchResult.ok) return sendJson(res, 400, { error: branchResult.error });
+        const defaultBranch = branchResult.value;
         const abs = path.isAbsolute(projectPath) ? projectPath : path.resolve(root, projectPath);
         if (!fs.existsSync(abs)) return sendJson(res, 400, { error: `Folder does not exist: ${abs}` });
         if (!fs.existsSync(path.join(abs, '.git'))) return sendJson(res, 400, { error: `Folder is not a git repository: ${abs}` });
         const id = slug(String(body.id || name));
         if (config.projects.some((p) => p.id === id)) return sendJson(res, 400, { error: `A project with id "${id}" already exists.` });
-        const project: Project = { id, name, path: projectPath, ...(body.defaultBranch ? { defaultBranch: String(body.defaultBranch) } : {}) };
+        const project: Project = { id, name, path: projectPath, ...(defaultBranch ? { defaultBranch } : {}) };
         config.projects.push(project);
         saveLocalProjects(config.projects);
         office.broadcast();
         return sendJson(res, 201, { project, resolvedPath: resolveProjectPath(config, project) });
       }
       const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+      if (projectMatch && method === 'PATCH') {
+        const id = decodeURIComponent(projectMatch[1]!);
+        const project = config.projects.find((p) => p.id === id);
+        if (!project) return sendJson(res, 404, { error: 'Project not found.' });
+        const body = (await readBody(req)) as Partial<Project>;
+        let name = project.name;
+        if (body.name !== undefined) {
+          if (typeof body.name !== 'string' || !body.name.trim()) return sendJson(res, 400, { error: 'Project name is required.' });
+          name = body.name.trim();
+        }
+        let projectPath = project.path;
+        if (body.path !== undefined) {
+          if (typeof body.path !== 'string' || !body.path.trim()) return sendJson(res, 400, { error: 'Project path is required.' });
+          projectPath = body.path.trim();
+          const abs = path.isAbsolute(projectPath) ? projectPath : path.resolve(root, projectPath);
+          if (!fs.existsSync(abs)) return sendJson(res, 400, { error: `Folder does not exist: ${abs}` });
+          if (!fs.existsSync(path.join(abs, '.git'))) return sendJson(res, 400, { error: `Folder is not a git repository: ${abs}` });
+        }
+        let defaultBranch = project.defaultBranch;
+        if ('defaultBranch' in body) {
+          const branchResult = normalizeDefaultBranch(body.defaultBranch);
+          if (!branchResult.ok) return sendJson(res, 400, { error: branchResult.error });
+          defaultBranch = branchResult.value;
+        }
+        const updated: Project = {
+          id: project.id,
+          name,
+          path: projectPath,
+          ...(defaultBranch ? { defaultBranch } : {}),
+        };
+        Object.assign(project, updated);
+        if (!defaultBranch) delete project.defaultBranch;
+        saveLocalProjects(config.projects);
+        office.broadcast();
+        return sendJson(res, 200, { project: updated, resolvedPath: resolveProjectPath(config, project) });
+      }
       if (projectMatch && method === 'DELETE') {
         const id = decodeURIComponent(projectMatch[1]!);
         const idx = config.projects.findIndex((p) => p.id === id);
@@ -542,9 +603,14 @@ export function startServer(root: string = ROOT): http.Server {
       }
 
       if (pathname.startsWith('/api/')) return sendJson(res, 404, { error: 'Not found.' });
-      if (method === 'GET' && serveStatic(root, pathname, res)) return;
-      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-      res.end('Coding Agents Office API is running. Build the UI with `npm run build` or run `npm run dev`.');
+      if ((method === 'GET' || method === 'HEAD') && serveStatic(root, pathname, res, method === 'HEAD')) return;
+      const fallback = 'Coding Agents Office API is running. Build the UI with `npm run build` or run `npm run dev`.';
+      res.writeHead(200, {
+        'content-type': 'text/plain; charset=utf-8',
+        'content-length': String(Buffer.byteLength(fallback)),
+        'cache-control': 'no-store',
+      });
+      res.end(method === 'HEAD' ? undefined : fallback);
     } catch (e) {
       sendJson(res, 400, { error: e instanceof Error ? e.message : String(e) });
     }

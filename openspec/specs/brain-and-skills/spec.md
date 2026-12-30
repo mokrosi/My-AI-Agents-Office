@@ -16,7 +16,9 @@ titles, excerpts and wiki-style links, and expose the full text of a selected no
 #### Scenario: Loading notes
 
 - **WHEN** the office starts
-- **THEN** brain notes are indexed with stable ids, titles, excerpts and outgoing links, and note bodies are readable through the API without embedding full bodies in the office state
+- **THEN** brain notes are indexed with stable ids, titles, plain-text excerpts stripped of
+  markdown syntax and trimmed on a word boundary, and outgoing links, and note bodies are
+  readable through the API without embedding full bodies in the office state
 
 #### Scenario: Broken links
 

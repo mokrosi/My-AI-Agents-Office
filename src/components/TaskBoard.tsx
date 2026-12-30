@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
+import { copyToClipboard } from '../copy.ts';
 import { departmentColor } from '../departments.ts';
 import { PROVIDERS, resolveSeatProvider } from '../../shared/providers.ts';
 import {
   agentDisplayName,
   approvalActionLabel,
   approvalOutcomeNote,
+  filterTaskList,
   filterTasks,
+  TASK_STATUS_OPTIONS,
   statusBadgeVariant,
   statusLabel,
   taskSourceLabel,
@@ -19,6 +22,7 @@ import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
+import { Input } from './ui/input.tsx';
 
 interface Props {
   tasks: Task[];
@@ -40,16 +44,21 @@ function agentName(agents: Agent[], id: string | undefined): string {
 
 export default function TaskBoard({ tasks, agents, config, selectedId, onSelect, now }: Props) {
   const [filter, setFilter] = useState<TaskFilter>('all');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | (typeof TASK_STATUS_OPTIONS)[number]>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ taskId: string; message: string } | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
   const activeCount = filterTasks(tasks, 'active').length;
   const approvalCount = filterTasks(tasks, 'approval').length;
-  const visible = filterTasks(tasks, filter);
+  const filtering = query.trim() !== '' || statusFilter !== 'all';
+  const visible = filterTaskList(tasks, { filter, status: statusFilter, query });
   const known = tasks.some((t) => t.id === selectedId);
   // An id we do not know yet is a task just created whose snapshot is still on its way.
   const selected = selectedId === null ? (visible[0] ?? null) : (visible.find((t) => t.id === selectedId) ?? null);
-  const fallbackId = selectedId === null ? (selected?.id ?? null) : null;
+  const fallbackId = selectedId === null && !filtering ? (selected?.id ?? null) : null;
 
   // Pin whatever is shown, so a newly arrived task can never slide under the Approve button.
   useEffect(() => {
@@ -58,12 +67,23 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
 
   // A selection made elsewhere (header, inspector) must be visible; a task merely changing state must not move the filter.
   useEffect(() => {
-    if (known && !visible.some((t) => t.id === selectedId)) setFilter('all');
+    if (!known) return;
+    if (visible.some((t) => t.id === selectedId)) return;
+    if (filter !== 'all') setFilter('all');
+    if (statusFilter !== 'all') setStatusFilter('all');
+    if (query) setQuery('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, known]);
 
   const showFilter = (next: TaskFilter): void => {
     setFilter(next);
+    onSelect(null);
+  };
+
+  const clearFilters = (): void => {
+    setFilter('all');
+    setStatusFilter('all');
+    setQuery('');
     onSelect(null);
   };
 
@@ -94,6 +114,27 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const copy = async (text: string, key: string): Promise<void> => {
+    if (!selected) return;
+    const ok = await copyToClipboard(text);
+    if (!ok) {
+      setError({ taskId: selected.id, message: 'Could not copy to the clipboard.' });
+      return;
+    }
+    setCopied(key);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      setCopied(null);
+      copyTimer.current = null;
+    }, 2000);
+  };
+
   const segBtn = (active: boolean): string =>
     `inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
       active ? 'bg-white/[0.1] text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -105,31 +146,65 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   return (
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,390px)_minmax(0,1fr)]">
       <div className="surface flex flex-col gap-2 p-3.5">
-        <div className="pb-1">
-          <div className="inline-flex rounded-lg border border-border bg-background p-0.5" role="group" aria-label="Task filter">
-            <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => showFilter('all')}>
-              All <span className="tabular text-muted-foreground">{tasks.length}</span>
-            </button>
-            <button type="button" className={segBtn(filter === 'active')} aria-pressed={filter === 'active'} onClick={() => showFilter('active')}>
-              Active <span className={`tabular ${activeCount > 0 ? 'text-info-foreground' : 'text-muted-foreground'}`}>{activeCount}</span>
-            </button>
-            <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => showFilter('approval')}>
-              Approvals <span className={`tabular ${approvalCount > 0 ? 'text-warning-foreground' : 'text-muted-foreground'}`}>{approvalCount}</span>
-            </button>
+        <div className="flex flex-col gap-2 pb-1">
+          <div className="flex items-center gap-2">
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search title, text, branch…"
+              aria-label="Search tasks"
+              className="min-w-0 flex-1"
+            />
+            <div className="w-[8.75rem] flex-none">
+              <select
+                className="select-field"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'all' | (typeof TASK_STATUS_OPTIONS)[number])}
+                aria-label="Filter by status"
+              >
+                <option value="all">Any status</option>
+                {TASK_STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {statusLabel(status)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg border border-border bg-background p-0.5" role="group" aria-label="Task filter">
+              <button type="button" className={segBtn(filter === 'all')} aria-pressed={filter === 'all'} onClick={() => showFilter('all')}>
+                All <span className="tabular text-muted-foreground">{tasks.length}</span>
+              </button>
+              <button type="button" className={segBtn(filter === 'active')} aria-pressed={filter === 'active'} onClick={() => showFilter('active')}>
+                Active <span className={`tabular ${activeCount > 0 ? 'text-info-foreground' : 'text-muted-foreground'}`}>{activeCount}</span>
+              </button>
+              <button type="button" className={segBtn(filter === 'approval')} aria-pressed={filter === 'approval'} onClick={() => showFilter('approval')}>
+                Approvals <span className={`tabular ${approvalCount > 0 ? 'text-warning-foreground' : 'text-muted-foreground'}`}>{approvalCount}</span>
+              </button>
+            </div>
+            {filtering && tasks.length > 0 && (
+              <span role="status" aria-live="polite" className="tabular text-xs text-muted-foreground">
+                {visible.length} of {tasks.length}
+              </span>
+            )}
           </div>
         </div>
         {visible.length === 0 && (
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
             <span>
-              {filter === 'approval'
-                ? 'Nothing is waiting for your approval.'
-                : filter === 'active'
-                  ? 'No tasks are queued or running right now.'
-                  : 'No tasks yet. Describe one above and assign it.'}
+              {filtering
+                ? 'No tasks match the current search and status filter.'
+                : filter === 'approval'
+                  ? 'Nothing is waiting for your approval.'
+                  : filter === 'active'
+                    ? 'No tasks are queued or running right now.'
+                    : 'No tasks yet. Describe one above and assign it.'}
             </span>
-            {filter !== 'all' && tasks.length > 0 && (
-              <Button size="sm" variant="outline" onClick={() => showFilter('all')}>
-                Show all tasks
+            {tasks.length > 0 && (filtering || filter !== 'all') && (
+              <Button size="sm" variant="outline" onClick={clearFilters}>
+                Clear filters
               </Button>
             )}
           </div>
@@ -228,6 +303,23 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 <AlertDescription className="mt-1 block">
                   <p>{selected.approval.reason}</p>
                   <p className="text-foreground/80">{approvalOutcomeNote(Boolean(selected.branch), config.approval)}</p>
+                  {selected.branch && (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-medium text-foreground">Branch</span>
+                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground/90">{selected.branch}</code>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void copy(selected.branch!, `branch:${selected.id}`)}
+                        className="h-7 gap-1.5 text-xs"
+                        aria-label={`Copy branch name ${selected.branch}`}
+                      >
+                        <Icon name={copied === `branch:${selected.id}` ? 'check' : 'copy'} size={12} />
+                        {copied === `branch:${selected.id}` ? 'Copied' : 'Copy branch'}
+                      </Button>
+                    </p>
+                  )}
                 </AlertDescription>
               </Alert>
             )}
@@ -238,14 +330,27 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
               </Alert>
             )}
             {selected.prUrl && (
-              <a
-                className="inline-flex w-fit items-center gap-1.5 text-[0.8rem] font-medium text-primary underline-offset-4 hover:underline"
-                href={selected.prUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open pull request <Icon name="external" size={13} />
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  className="inline-flex w-fit items-center gap-1.5 text-[0.8rem] font-medium text-primary underline-offset-4 hover:underline"
+                  href={selected.prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open pull request <Icon name="external" size={13} />
+                </a>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copy(selected.prUrl!, `pr:${selected.id}`)}
+                  className="h-7 gap-1.5 text-xs"
+                  aria-label={`Copy pull request link ${selected.prUrl}`}
+                >
+                  <Icon name={copied === `pr:${selected.id}` ? 'check' : 'copy'} size={12} />
+                  {copied === `pr:${selected.id}` ? 'Copied' : 'Copy PR link'}
+                </Button>
+              </div>
             )}
 
             <div className="grid gap-3 xl:grid-cols-2">

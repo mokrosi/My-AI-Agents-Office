@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { Agent, AgentStatus, OfficeConfig, ProviderId, Task } from '../../shared/types.ts';
-import { PROVIDER_LIST, PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
+import type { Agent, AgentStatus, EffortId, OfficeConfig, ProviderId, ProviderStatus, Task } from '../../shared/types.ts';
+import { EFFORT_LABELS, EFFORTS, PROVIDER_LIST, PROVIDERS, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { post } from '../api.ts';
 import { departmentColor, departmentLabel } from '../departments.ts';
 import { agentDisplayName, initials, statusBadgeVariant, statusLabel } from '../format.ts';
+import { providerAvailable, providerOptionLabel } from '../providerStatus.ts';
 import Icon from './Icon.tsx';
 import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -14,16 +15,18 @@ import { Input } from './ui/input.tsx';
 interface Props {
   agent: Agent | null;
   config: OfficeConfig;
+  providers?: ProviderStatus[];
   status?: AgentStatus;
   task?: Task;
   onOpenTask: (id: string) => void;
   onClose: () => void;
 }
 
-export default function Inspector({ agent, config, status, task, onOpenTask, onClose }: Props) {
+export default function Inspector({ agent, config, providers, status, task, onOpenTask, onClose }: Props) {
   const effective = agent ? resolveSeatProvider(agent, config) : null;
   const [provider, setProvider] = useState<ProviderId>(effective?.provider ?? 'claude');
   const [model, setModel] = useState(agent?.model ?? '');
+  const [effort, setEffort] = useState<EffortId | ''>(agent?.effort ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -33,11 +36,12 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
     const res = resolveSeatProvider(agent, config);
     setProvider(res.provider);
     setModel(agent.model ?? '');
+    setEffort(agent.effort ?? '');
     setError(null);
     setSaved(false);
     // Reset the form when the selected seat or its persisted provider/model changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [agent?.id, agent?.provider, agent?.model, config.provider]);
+  }, [agent?.id, agent?.provider, agent?.model, agent?.effort, config.provider]);
 
   if (!agent || !effective) return null;
   const brief = Array.isArray(agent.brief) ? agent.brief.join('\n') : (agent.brief ?? '');
@@ -46,7 +50,10 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
   const effectiveProvider = PROVIDERS[effective.provider];
   const editProvider = PROVIDERS[provider];
   // Saving an unchanged form would pin the seat to today's office default.
-  const dirty = provider !== effective.provider || model.trim() !== (agent.model ?? '');
+  const dirty =
+    provider !== effective.provider ||
+    model.trim() !== (agent.model ?? '') ||
+    (editProvider.supportsEffort && effort !== (agent.effort ?? ''));
 
   const save = async (): Promise<void> => {
     if (busy) return;
@@ -54,7 +61,11 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
     setError(null);
     setSaved(false);
     try {
-      await post(`/api/agents/${encodeURIComponent(agent.id)}`, { provider, model: model.trim() });
+      await post(`/api/agents/${encodeURIComponent(agent.id)}`, {
+        provider,
+        model: model.trim(),
+        ...(editProvider.supportsEffort ? { effort } : {}),
+      });
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -170,7 +181,7 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             >
               {PROVIDER_LIST.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.label}
+                  {providerOptionLabel(p.label, providerAvailable(providers, p.id))}
                 </option>
               ))}
             </select>
@@ -195,6 +206,34 @@ export default function Inspector({ agent, config, status, task, onOpenTask, onC
             </datalist>
           </label>
         </div>
+        {providerAvailable(providers, provider) === false && (
+          <p className="mt-2 text-xs leading-relaxed text-warning-foreground">
+            {editProvider.label} is not installed on this machine (<code className="font-mono">{editProvider.command}</code> is missing from PATH). Tasks on this seat will fail until it is installed.
+          </p>
+        )}
+        {editProvider.supportsEffort ? (
+          <label className="mt-2 flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Reasoning effort</span>
+            <select
+              className="select-field"
+              value={effort}
+              onChange={(e) => {
+                setEffort(e.target.value as EffortId | '');
+                setSaved(false);
+              }}
+              aria-label="Seat reasoning effort"
+            >
+              <option value="">Provider default</option>
+              {EFFORTS.map((e) => (
+                <option key={e} value={e}>
+                  {EFFORT_LABELS[e]}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="mt-2 text-xs text-muted-foreground">Reasoning effort is not supported by {editProvider.label}.</p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={busy || !dirty} onClick={() => void save()} className="h-8 px-2.5 text-xs">
             {busy ? 'Saving…' : 'Save seat CLI'}

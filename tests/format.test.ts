@@ -3,7 +3,9 @@ import {
   agentDisplayName,
   approvalActionLabel,
   approvalOutcomeNote,
+  filterTaskList,
   filterTasks,
+  TASK_STATUS_OPTIONS,
   initials,
   statusBadgeVariant,
   statusLabel,
@@ -54,6 +56,26 @@ describe('task presentation helpers', () => {
     expect(filterTasks(sample, 'all').map((t) => t.id)).toEqual(['1', '2', '3', '4', '5', '6']);
     expect(filterTasks(sample, 'active').map((t) => t.id)).toEqual(['1', '2', '3']);
     expect(filterTasks(sample, 'approval').map((t) => t.id)).toEqual(['4']);
+  });
+
+  it('searches task text and combines quick and exact status filters', () => {
+    const sample = [
+      { id: 't1', status: 'queued', title: 'Triage flaky tests', text: 'Run e2e twice', agent: 'e2e', projectId: 'app', branch: 'fix/flaky' },
+      { id: 't2', status: 'running', title: 'Review PR', text: 'Check Diff', agent: 'reviewlead', projectId: 'web' },
+      { id: 't3', status: 'waiting_approval', title: 'Audit deps', text: 'npm audit', error: 'Network failed', agent: 'maintlead', projectId: 'app' },
+      { id: 't4', status: 'failed', title: 'Docs drift', text: 'Scan docs', output: 'Found 2 stale docs', agent: 'docs', projectId: 'app' },
+    ];
+    const base = { filter: 'all' as const, status: 'all' as const, query: '' };
+    expect(filterTaskList(sample, base).map((t) => t.id)).toEqual(['t1', 't2', 't3', 't4']);
+    expect(filterTaskList(sample, { ...base, query: '  E2E  ' }).map((t) => t.id)).toEqual(['t1']);
+    expect(filterTaskList(sample, { ...base, query: 'network' }).map((t) => t.id)).toEqual(['t3']);
+    expect(filterTaskList(sample, { ...base, query: 'fix/flaky' }).map((t) => t.id)).toEqual(['t1']);
+    expect(filterTaskList(sample, { ...base, query: 'web' }).map((t) => t.id)).toEqual(['t2']);
+    expect(filterTaskList(sample, { ...base, query: 't4' }).map((t) => t.id)).toEqual(['t4']);
+    expect(filterTaskList(sample, { ...base, status: 'failed' }).map((t) => t.id)).toEqual(['t4']);
+    expect(filterTaskList(sample, { filter: 'active', status: 'all', query: 'review' }).map((t) => t.id)).toEqual(['t2']);
+    expect(filterTaskList(sample, { filter: 'approval', status: 'failed', query: '' })).toEqual([]);
+    expect(TASK_STATUS_OPTIONS).toContain('waiting_approval');
   });
 
   it('maps status badge variants consistently', () => {

@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "vitest run",
     "check": "tsx server/check.ts",
+    "smoke": "node scripts/browser-smoke.mjs",
     "verify": "npm run typecheck && npm test && npm run check && npm run specs:validate && npm run build",
     "specs": "openspec",
     "specs:list": "openspec list",

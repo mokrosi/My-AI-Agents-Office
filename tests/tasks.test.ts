@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { TaskStore, resolveProviderModel, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
+import { TaskStore, isDefaultBranch, resolveProviderModel, splitPlanPieces, type CreateTaskInput } from '../server/tasks.ts';
 import { LiveTracker } from '../server/live.ts';
 import { normalizeConfig, type ResolvedConfig } from '../server/config.ts';
 import { loadRoster } from '../server/roster.ts';
@@ -57,7 +57,7 @@ function makeRunner(repo: string): FakeRunner {
   return runner;
 }
 
-function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig> } = {}) {
+function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig>; persistDebounceMs?: number; maxFinishedTasks?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
   tmpDirs.push(dir);
   const config: ResolvedConfig = {
@@ -77,6 +77,8 @@ function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker;
     ...(opts.live ? { live: opts.live } : {}),
     onChange: () => {},
     onAgentStatus: (s) => statuses.push(s),
+    ...(opts.persistDebounceMs !== undefined ? { persistDebounceMs: opts.persistDebounceMs } : {}),
+    ...(opts.maxFinishedTasks !== undefined ? { maxFinishedTasks: opts.maxFinishedTasks } : {}),
   });
   return { store, config, dir, statuses };
 }
@@ -193,6 +195,68 @@ describe('TaskStore', () => {
     await expect(store.approve(task.id)).rejects.toThrow(/only tasks waiting for approval/);
   });
 
+  it('detects the remote default branch when defaultBranch is unset and refuses to push it', async () => {
+    const repo = makeRepo();
+    git(repo, ['checkout', '-b', 'develop']);
+    git(repo, ['branch', '-D', 'main']);
+    git(repo, ['remote', 'add', 'origin', 'https://example.invalid/app.git']);
+    git(repo, ['update-ref', 'refs/remotes/origin/develop', 'HEAD']);
+    git(repo, ['symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/develop']);
+    expect(isDefaultBranch(repo, {}, 'develop')).toBe(true);
+    expect(isDefaultBranch(repo, {}, 'feat/develop-fix')).toBe(false);
+    expect(isDefaultBranch(repo, { defaultBranch: 'trunk' }, 'trunk')).toBe(true);
+
+    const runner = makeRunner(repo);
+    runner.behavior = async () => {
+      fs.writeFileSync(path.join(repo, 'change.txt'), 'changed\n');
+      git(repo, ['add', '.']);
+      git(repo, ['commit', '-m', 'commit on develop']);
+      return { ok: true, output: 'Committed on develop.' };
+    };
+    const { store, dir } = makeStore(repo, runner);
+    const task = store.create({ text: 'Make a change', dept: 'engineering' });
+    await settle(store);
+    const afterRun = store.get(task.id)!;
+    expect(afterRun.status).toBe('waiting_approval');
+    expect(afterRun.branch).toBeUndefined();
+    expect(afterRun.approval?.reason).toMatch(/directly on "develop"/);
+    const approved = await store.approve(task.id);
+    expect(approved.status).toBe('done');
+    expect(runner.pushes).toHaveLength(0);
+
+    // A persisted waiting task whose branch is a detected default branch must not push either.
+    const tasksFile = path.join(dir, 'data', 'tasks.json');
+    fs.writeFileSync(
+      tasksFile,
+      JSON.stringify({
+        tasks: [
+          {
+            id: 'legacy-develop',
+            title: 'Legacy',
+            text: 'x',
+            dept: 'engineering',
+            agent: 'techlead',
+            projectId: 'app',
+            status: 'waiting_approval',
+            source: 'user',
+            createdAt: 1,
+            branch: 'develop',
+            approval: { reason: 'Branch "develop" is ready.', branch: 'develop', requestedAt: 1 },
+            logs: [],
+            sessions: [],
+          },
+        ],
+      }),
+    );
+    store.load();
+    const refused = await store.approve('legacy-develop');
+    expect(refused.status).toBe('failed');
+    expect(refused.error).toMatch(/default branch/i);
+    expect(refused.approval).toBeUndefined();
+    expect(refused.decision).toBeUndefined();
+    expect(runner.pushes).toHaveLength(0);
+  });
+
   it('finishes read-only tasks without waiting for approval and rejects dirty main', async () => {
     const repo = makeRepo();
     const runner = makeRunner(repo);
@@ -255,6 +319,99 @@ describe('TaskStore', () => {
     const reloaded = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile: path.join(dir, 'tasks.json'), runner });
     reloaded.load();
     expect(reloaded.get(task.id)!.status).toBe('failed');
+  });
+
+  it('coalesces log persistence during a run and flushes pending logs on demand', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store, dir } = makeStore(repo, runner, { persistDebounceMs: 20 });
+    const tasksFile = path.join(dir, 'data', 'tasks.json');
+    runner.behavior = async (input) => {
+      for (let i = 0; i < 20; i++) input.onLog({ t: Date.now(), kind: 'tool', text: `tool-${i}` });
+      const midRun = fs.readFileSync(tasksFile, 'utf8');
+      expect(midRun).not.toContain('tool-0');
+      await new Promise((r) => setTimeout(r, 80));
+      return { ok: true, output: '', sessionId: 'sess-burst' };
+    };
+    const task = store.create({ text: 'Burst logs', dept: 'engineering' });
+    await settle(store);
+    expect(JSON.parse(fs.readFileSync(tasksFile, 'utf8')).tasks[0].logs.filter((l: { text: string }) => l.text.startsWith('tool-'))).toHaveLength(20);
+    expect(store.get(task.id)!.logs.filter((l) => l.text.startsWith('tool-'))).toHaveLength(20);
+
+    const runner2 = makeRunner(repo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    runner2.behavior = async (input) => {
+      input.onLog({ t: Date.now(), kind: 'tool', text: 'coalesced-log' });
+      await gate;
+      return { ok: true, output: '' };
+    };
+    const second = makeStore(repo, runner2, { persistDebounceMs: 60_000 });
+    const task2 = second.store.create({ text: 'Hold the gate', dept: 'engineering' });
+    for (let i = 0; i < 100 && !second.store.get(task2.id)?.logs.some((l) => l.text === 'coalesced-log'); i++) {
+      await new Promise((r) => setTimeout(r, 5));
+    }
+    const pendingFile = path.join(second.dir, 'data', 'tasks.json');
+    expect(fs.readFileSync(pendingFile, 'utf8')).not.toContain('coalesced-log');
+    second.store.flush();
+    expect(fs.readFileSync(pendingFile, 'utf8')).toContain('coalesced-log');
+    release();
+    await settle(second.store);
+  });
+
+  it('prunes the oldest finished tasks while keeping active and approval tasks', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store, dir } = makeStore(repo, runner, { maxFinishedTasks: 2 });
+    const ids: string[] = [];
+    for (const label of ['First', 'Second', 'Third']) {
+      const task = store.create({ text: label, dept: 'engineering' });
+      ids.push(task.id);
+      await settle(store);
+    }
+    expect(store.list().map((t) => t.id).sort()).toEqual([ids[1]!, ids[2]!].sort());
+    expect(store.get(ids[0]!)).toBeUndefined();
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'tasks.json'), 'utf8')) as { tasks: { id: string }[] };
+    expect(persisted.tasks.map((t) => t.id).sort()).toEqual([ids[1]!, ids[2]!].sort());
+
+    const config: ResolvedConfig = {
+      ...normalizeConfig({ name: 'Prune Test', projects: [{ id: 'app', name: 'App', path: repo }] }),
+      root: dir,
+      brainPath: path.join(ROOT, 'brain'),
+    };
+    const tasksFile = path.join(dir, 'prune.json');
+    const finished = Array.from({ length: 4 }, (_, i) => ({
+      id: `done-${i}`,
+      title: `Done ${i}`,
+      text: 'x',
+      dept: 'engineering',
+      agent: 'techlead',
+      projectId: 'app',
+      status: 'done',
+      source: 'user',
+      createdAt: i + 1,
+      finishedAt: i + 10,
+      logs: [],
+      sessions: [],
+    }));
+    fs.writeFileSync(
+      tasksFile,
+      JSON.stringify({
+        tasks: [
+          ...finished,
+          { id: 'waiting', title: 'Wait', text: 'x', dept: 'engineering', agent: 'techlead', projectId: 'app', status: 'waiting_approval', source: 'user', createdAt: 1, logs: [], sessions: [] },
+          { id: 'scheduled', title: 'Later', text: 'x', dept: 'engineering', agent: 'techlead', projectId: 'app', status: 'scheduled', source: 'user', createdAt: 1, at: Date.now() + 60_000, logs: [], sessions: [] },
+        ],
+      }),
+    );
+    const loaded = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile, runner, maxFinishedTasks: 2 });
+    loaded.load();
+    loaded.resume();
+    expect(loaded.list().map((t) => t.id).sort()).toEqual(['done-2', 'done-3', 'scheduled', 'waiting'].sort());
+    const prunedFile = JSON.parse(fs.readFileSync(tasksFile, 'utf8')) as { tasks: { id: string }[] };
+    expect(prunedFile.tasks.map((t) => t.id).sort()).toEqual(['done-2', 'done-3', 'scheduled', 'waiting'].sort());
   });
 
   it('runs a team task as lead plan, specialists and lead synthesis', async () => {

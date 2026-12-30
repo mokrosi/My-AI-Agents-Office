@@ -38,6 +38,7 @@ import {
 import { TooltipProvider } from './components/ui/tooltip.tsx';
 import { DEPARTMENTS, departmentColor, departmentLabel } from './departments.ts';
 import { agentDisplayName, statusLabel } from './format.ts';
+import { parseOfficeHash, taskHash } from './hashRoute.ts';
 import { useNow } from './useNow.ts';
 
 type Tab = 'office' | 'tasks' | 'team' | 'providers' | 'live' | 'routines' | 'skills' | 'brain' | 'projects';
@@ -116,9 +117,11 @@ const LEGEND: { status: string; label: string }[] = [
   { status: 'error', label: 'Error' },
 ];
 
-function tabFromHash(): Tab {
-  const raw = window.location.hash.replace(/^#\/?/, '');
-  return TABS.some((t) => t.id === raw) ? (raw as Tab) : 'office';
+const TAB_IDS = TABS.map((t) => t.id);
+
+function routeFromHash(): { tab: Tab; taskId: string | null } {
+  const route = parseOfficeHash(window.location.hash, TAB_IDS);
+  return { tab: route.tab ?? 'office', taskId: route.taskId };
 }
 
 function SidebarBrand({ name }: { name: string }) {
@@ -319,13 +322,17 @@ export default function App() {
   const [state, setState] = useState<OfficeState | null>(null);
   const [connected, setConnected] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>(() => tabFromHash());
+  const [tab, setTab] = useState<Tab>(() => routeFromHash().tab);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('seat'));
-  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(() => routeFromHash().taskId);
   const now = useNow();
 
   useEffect(() => {
-    const onHash = (): void => setTab(tabFromHash());
+    const onHash = (): void => {
+      const route = routeFromHash();
+      setTab(route.tab);
+      setSelectedTaskId(route.taskId);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -378,21 +385,36 @@ export default function App() {
     };
   }, []);
 
-  const selectTab = useCallback((next: Tab) => {
-    setTab(next);
-    if (window.location.hash !== `#${next}`) window.history.replaceState(null, '', `#${next}`);
+  const selectTab = useCallback(
+    (next: Tab) => {
+      setTab(next);
+      const nextHash = next === 'tasks' && selectedTaskId ? taskHash(selectedTaskId) : `#${next}`;
+      if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash);
+      const main = document.getElementById('office-main');
+      main?.scrollTo({ top: 0 });
+      window.requestAnimationFrame(() => main?.focus({ preventScroll: true }));
+    },
+    [selectedTaskId],
+  );
+
+  const selectTask = useCallback(
+    (id: string | null) => {
+      setSelectedTaskId(id);
+      if (tab !== 'tasks') return;
+      const nextHash = id ? taskHash(id) : '#tasks';
+      if (window.location.hash !== nextHash) window.history.replaceState(null, '', nextHash);
+    },
+    [tab],
+  );
+
+  const openTask = useCallback((id: string) => {
+    setSelectedTaskId(id);
+    setTab('tasks');
+    history.replaceState(null, '', taskHash(id));
     const main = document.getElementById('office-main');
     main?.scrollTo({ top: 0 });
     window.requestAnimationFrame(() => main?.focus({ preventScroll: true }));
   }, []);
-
-  const openTask = useCallback(
-    (id: string) => {
-      setSelectedTaskId(id);
-      selectTab('tasks');
-    },
-    [selectTab],
-  );
 
   const selectedAgent = useMemo(() => state?.roster.agents.find((a) => a.id === selectedAgentId) ?? null, [state, selectedAgentId]);
   const selectedAgentStatus = selectedAgentId ? state?.agentStatus[selectedAgentId] : undefined;
@@ -470,8 +492,9 @@ export default function App() {
                 variant="outline"
                 className="tabular h-8 border-warning/40 bg-warning/10 text-xs text-warning-foreground hover:bg-warning/20"
                 onClick={() => {
-                  setSelectedTaskId(state?.tasks.find((t) => t.status === 'waiting_approval')?.id ?? null);
-                  selectTab('tasks');
+                  const next = state?.tasks.find((t) => t.status === 'waiting_approval')?.id;
+                  if (next) openTask(next);
+                  else selectTab('tasks');
                 }}
               >
                 <Icon name="alert" size={13} />
@@ -537,6 +560,7 @@ export default function App() {
                         <Composer
                           agents={state.roster.agents}
                           config={state.config}
+                          providers={state.providers}
                           seatId={selectedAgent?.id ?? null}
                           onCreated={setSelectedTaskId}
                         />
@@ -547,6 +571,7 @@ export default function App() {
                             key={selectedAgent.id}
                             agent={selectedAgent}
                             config={state.config}
+                            providers={state.providers}
                             status={selectedAgentStatus}
                             task={selectedAgentTask}
                             onOpenTask={openTask}
@@ -561,13 +586,13 @@ export default function App() {
 
                   {tab === 'tasks' && (
                     <>
-                      <Composer agents={state.roster.agents} config={state.config} onCreated={setSelectedTaskId} />
+                      <Composer agents={state.roster.agents} config={state.config} providers={state.providers} onCreated={selectTask} />
                       <TaskBoard
                         tasks={state.tasks}
                         agents={state.roster.agents}
                         config={state.config}
                         selectedId={selectedTaskId}
-                        onSelect={setSelectedTaskId}
+                        onSelect={selectTask}
                         now={now}
                       />
                     </>

@@ -53,8 +53,8 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   the file changes.
 - **Engineering brain & skills** — markdown notes with wiki links (`brain/`) and reusable skill
   playbooks (`skills/`) bound to seats or pods, with brain overrides and prompt injection.
-- **Projects UI** — add/remove local git repositories at runtime; saved to
-  `office.config.local.json`.
+- **Projects UI** — add, edit or remove local git repositories (with an optional default branch)
+  at runtime; saved to `office.config.local.json`.
 - **Single-room 3D HQ** — React + TypeScript + Vite + three.js diorama: a company floor with city
   glazing, a video wall showing live office numbers, a glass boardroom and server room, reception,
   pantry, phone booths and five colour-coded pod carpets holding 22 dual-monitor workstations. Each provider has a distinct
@@ -63,11 +63,19 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   blinks, thinking sway with dots, working typing with monitor glow, waiting hops with an
   exclamation mark, error shakes). Orbit, zoom, reset view, hover for names, click-to-inspect, and
   keyboard-focusable seat and pod tags projected over the canvas.
-- **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs,
-  status badges for provider/model/hooks/connection, approval count), ReUI alerts and badges,
-  loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
-  panel. The Providers tab shows each CLI's status, version and login hint, and sets the office
-  default provider; the Inspector overrides a seat's linked provider/model.
+- **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs and
+  deep-linkable `#tasks/<id>` task links, status badges for provider/model/hooks/connection,
+  approval count), ReUI alerts and badges,
+  loading skeletons, reduced-motion support, skip link, announced form errors wired to fields
+  with `aria-invalid`/`aria-describedby`, and a compact floor guide/inspector side
+  panel. The task board supports text search and exact status filtering alongside the All, Active
+  and Approvals views. Waiting-approval tasks offer one-click copy of the feature branch name, and finished
+  tasks with a pull request offer copy of its link. The Providers tab shows each CLI's status,
+  version and login hint, sets the office
+  default provider and re-checks CLI availability on demand; the Inspector overrides a seat's
+  linked provider/model.
+- **Browser smoke check** — `npm run smoke` uses headless Chrome over CDP to visit every tab at
+  desktop and mobile viewports, fail on page errors or horizontal overflow, and save screenshots.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
 
 ## Architecture
@@ -144,7 +152,9 @@ Open **Projects** in the UI and add the absolute path to a local git repository 
 ```
 
 You can also put projects directly in `office.config.json`. Then open **Office**, pick the pod /
-seat / project in the composer and assign a task.
+seat / project in the composer and assign a task. If your repository's default branch is not
+`main` or `master` (for example `trunk` or `develop`), set it in the optional default branch
+field so the office treats it as the base branch rather than a feature branch.
 
 ### Development
 
@@ -191,10 +201,16 @@ npm run dev          # http://127.0.0.1:5173
    - uncommitted changes → `waiting_approval` explaining what was left dirty (approving closes it
      without pushing);
    - no changes on the default branch → `done`.
+   Default branches include `main`, `master`, `HEAD`, the project's optional `defaultBranch`, the
+   remote's `origin/HEAD` target and git's `init.defaultBranch`, so a detected `trunk` or
+   `develop` default branch is never offered for push even if `defaultBranch` is unset.
 5. **Approve / reject** — approving a branch task runs `git push -u origin <branch>` and, when
    enabled, `gh pr create --fill --head <branch>` **from the server**, then stores the PR URL on
-   the task. Rejecting marks the task rejected and never touches the remote.
-6. **Persistence** — tasks live in `data/tasks.json`. A task that was `running` when the server
+   the task. Approving a task whose branch is now a known default branch fails without pushing.
+   Rejecting marks the task rejected and never touches the remote.
+6. **Persistence** — tasks live in `data/tasks.json`, keeping the newest 100 finished tasks while
+   preserving active and approval-pending tasks. Log bursts are coalesced briefly before writing
+   while structural task changes write immediately. A task that was `running` when the server
    stopped is marked failed with an explanation on the next start.
 
 ### Team tasks
@@ -218,7 +234,8 @@ The roster lives in `office.agents.json` and links seats across all five provide
 Codex 5, OpenCode 4, Cursor 4, Agy 4). Local customisation goes in `office.agents.local.json`
 with entries `{ "id": "<seat id>", "name"?, "role"?, "does"?, "brief"?, "tools"?, "provider"?, "model"?, "effort"? }`;
 `id`, `department` and `lead` cannot be changed locally so pod ownership stays valid. You can
-also select a provider/model for a seat in the Inspector (`POST /api/agents/:id`).
+also select a provider/model for a seat (and reasoning effort where the CLI supports it) in the
+Inspector (`POST /api/agents/:id`).
 
 ## Routines
 
@@ -243,7 +260,11 @@ Schedule kinds: `daily` (`at`), `weekdays` (`at`), `weekly` (`days` + `at`), `ho
 
 - The scheduler checks every 10 seconds and re-reads `routines.json` when its modification time
   changes, so edits on disk land without a restart.
-- The Routines tab supports Run now, Pause/Resume, Delete and creating a routine.
+- The Routines tab supports Run now, Pause/Resume, Delete, creating and editing routines. The
+  form covers every schedule kind (daily, weekdays, weekly on selected days, hourly window with
+  interval and weekdays-only option, or every N minutes), an optional start date, a
+  plain-English preview, and targeting fields for project, CLI, model and team mode. Editing
+  preserves the routine id and paused state, and clearing a target field removes it.
 - Run state (`lastRun`, `nextRun`, `lastTaskId`) is stored in `data/routines.json`.
 - `needsOk: false` means the routine reports without a branch to approve; `true` keeps the
   approval gate for commits it produces.
@@ -253,8 +274,10 @@ Schedule kinds: `daily` (`at`), `weekdays` (`at`), `weekly` (`days` + `at`), `ho
 - **Brain** (`brain/`, configurable via `brain` in config) — markdown notes read by the office. The
   shipped `brain/00-Meta/` is an engineering handbook: architecture, coding standards, engineering
   handbook, review checklist, testing strategy, definition of done, security checklist, release
-  process, incident runbook and logs. Notes support wiki links; broken links are reported.
-  Notes are injected into agent prompts (bounded excerpts) and browsable in the Brain tab.
+  process, incident runbook and logs. Notes support wiki links; broken links are reported. Notes
+  and skill playbooks are rendered as markdown in the Brain and Skills tabs, wiki links jump to
+  the linked note, and the open note shows outgoing and incoming links. Notes are injected into
+  agent prompts (bounded excerpts) and browsable in the Brain tab.
 - **Skills** (`skills/<name>/SKILL.md`) — playbooks with front matter:
 
   ```markdown
@@ -289,7 +312,8 @@ The Live tab shows activity from office runs and Claude Code terminals in real t
   `CO_OFFICE_RUN=1` so the Claude Code hook ignores their own events.
 - Each session keeps status (`idle`, `working`, `waiting`, `ended`), provider, project, cwd,
   model, last prompt, current tool and the last 40 tool uses. Ended sessions ignore further
-  events.
+  events. The Live tab shows active sessions' running time and last update, and ended sessions'
+  end time and total duration.
 
 ## Configuration
 
@@ -321,11 +345,14 @@ Unknown `CO_PROVIDER` values and invalid `CO_MODEL` values for the selected prov
 Provider and model can also be changed at runtime:
 
 - **Providers tab** — set the office default provider (`POST /api/providers/default`, persisted to
-  `office.config.local.json`). The panel shows each CLI's command, availability, detected version,
-  default model, model suggestions and login hint.
-- **Inspector** — link a seat to another provider and optional model override
-  (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
-- **Composer** — override provider and/or model for a single task (`POST /api/tasks`).
+  `office.config.local.json`) and re-check CLI availability on demand (`POST /api/providers/recheck`).
+  The panel shows each CLI's command, availability, detected version, default model, model
+  suggestions and login hint.
+- **Inspector** — link a seat to another provider, optional model override and reasoning effort
+  for Claude, Codex and Agy (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
+- **Composer** — override provider and/or model for a single task (`POST /api/tasks`). CLI
+  pickers label providers not found on `PATH` as not installed and warn when the selected run
+  CLI is missing.
 
 Credentials stay in each CLI's own login/config; the office never reads, stores or prints them.
 Resolution order is task override → seat override → office default → provider default.
@@ -383,6 +410,7 @@ renderer) following the character design and animation principles from `ClaudeAn
 | `npm run typecheck` | Strict TypeScript checks for client and server/test configs |
 | `npm test` | Run Vitest tests |
 | `npm run check` | Validate config, roster, brain, skills, routines and projects |
+| `npm run smoke` | Headless Chrome smoke check of every tab at desktop/mobile viewports (server must be running; flags: `--url`, `--out`, `--chrome`, `--viewports`, `--tabs`, `--timeout-ms`, `--no-screenshots`) |
 | `npm run verify` | typecheck + test + check + specs:validate + build |
 | `npm run specs:validate` | `openspec validate --all --strict` |
 | `npm run hooks:install` / `hooks:uninstall` | Install/remove the Claude Code hook relay |
@@ -404,7 +432,7 @@ src/office/           Room layout, procedural textures and the isometric room bu
 src/components/Clawd.ts  Procedural Three.js Clawd rig (Claude)
 src/components/characters.ts  Provider character selector (Clawd, Forge, Nomad, Pointer, Orbit)
 hooks/            Claude Code hook relay (coding-office-hook.mjs)
-scripts/          Hook installer/uninstaller
+scripts/          Hook installer/uninstaller and browser smoke script
 brain/            Engineering handbook notes (markdown + wiki links)
 skills/           Shipped skill playbooks (SKILL.md)
 tests/            Vitest suites (config, roster, skills, routines, live, runner, providers, provider-runner, tasks, hooks)

@@ -66,6 +66,7 @@ describe('validateRoutines', () => {
         routine({ id: 'r1', agent: 'ghost' }),
         routine({ id: 'r2', dept: 'quality', agent: 'dev', team: true }),
         routine({ id: 'r3', when: { kind: 'weekly', days: [9], at: '25:00' } }),
+        routine({ id: 'r4', when: { kind: 'daily', at: '09:00', start: '2026-02-30' } }),
         routine({ id: 'Bad Id', title: '' }),
       ],
       agents,
@@ -74,6 +75,7 @@ describe('validateRoutines', () => {
     expect(joined).toContain('unknown agent "ghost"');
     expect(joined).toContain('team routines must be owned by the department lead');
     expect(joined).toContain('days');
+    expect(joined).toContain('start must be a valid YYYY-MM-DD date');
     expect(joined).toContain('lower-case');
     expect(joined).toContain('title');
   });
@@ -99,6 +101,7 @@ describe('helpers', () => {
     expect(isValidTime('09:05')).toBe(true);
     expect(isValidTime('24:00')).toBe(false);
     expect(describeWhen({ kind: 'weekly', days: [1, 4], at: '09:00' })).toBe('Every Mon, Thu at 09:00');
+    expect(describeWhen({ kind: 'daily', at: '09:00', start: '2026-02-01' })).toBe('Every day at 09:00 (starting 2026-02-01)');
     expect(describeWhen({ kind: 'minutes', every: 2 })).toBe('Every 2 minutes');
   });
 });

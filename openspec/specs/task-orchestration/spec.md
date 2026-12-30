@@ -134,6 +134,23 @@ The office SHALL persist tasks to `data/tasks.json` and reload them on startup.
 - **WHEN** a task accumulates many log entries
 - **THEN** only the most recent 600 entries are retained
 
+#### Scenario: Finished task retention
+
+- **WHEN** more than the retention limit of finished tasks accumulates in memory or in
+  `data/tasks.json`
+- **THEN** only the most recently created finished tasks are kept, with the default limit of 100
+- **AND** queued, running, scheduled and waiting-approval tasks are never pruned
+- **AND** pruning is persisted to `data/tasks.json` alongside normal task writes
+
+#### Scenario: Coalesced log persistence
+
+- **WHEN** a running agent emits a burst of log lines
+- **THEN** clients are notified immediately while writes of the log burst to `data/tasks.json` are
+  coalesced into a short debounce window
+- **AND** structural task changes such as create, cancel, finish and approval decisions still
+  persist immediately, and pending log writes are flushed on shutdown or with the next structural
+  write
+
 ### Requirement: Approval applies to what was reviewed
 
 The server SHALL approve a task at most once and only for the commit that was offered for approval.
@@ -147,6 +164,16 @@ The server SHALL approve a task at most once and only for the commit that was of
 
 - **WHEN** the branch has new commits since approval was requested
 - **THEN** nothing is pushed and the owner is asked to review and approve again
+
+#### Scenario: Detected default branch is never pushed
+
+- **WHEN** a run or an approval targets a branch that is a known default branch — `main`, `master`,
+  `HEAD`, the project's configured `defaultBranch`, a remote `origin/HEAD` target, or git's
+  `init.defaultBranch` — even when `project.defaultBranch` is not set
+- **THEN** the run treats commits on it as work on the default branch and does not offer it as a
+  feature branch to push
+- **AND** an approval request for such a branch fails the task with an explanatory error, clears
+  the approval and does not call the push or pull-request runner
 
 #### Scenario: Commits on the default branch
 

@@ -125,6 +125,17 @@ progress, logs and approval requests.
 - **AND** action errors render next to the task actions and run-log content is bounded in a
   scrollable region
 
+#### Scenario: Task search and status filter
+
+- **WHEN** the user types in the task search box, picks an exact status (such as Failed or Waiting
+  for approval) or combines either with All, Active or Approvals
+- **THEN** the task list shows only tasks matching the text across title, prompt, output, error,
+  branch, seat, project, id and status filters, case-insensitively
+- **AND** a result count is announced and the detail panel never shows a task hidden by the active
+  filters
+- **AND** selecting a task outside the active filters or clearing the filters restores visibility,
+  and clearing filters restores the full task list
+
 ### Requirement: Office panels
 
 The UI SHALL provide dedicated views for the team, providers, live sessions, routines, skills,
@@ -141,6 +152,10 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   the request fails
 - **AND** if the selected item disappears from an updated list, the panel falls back to an
   available item
+- **AND** brain notes and skill playbooks render headings, lists, emphasis, inline code, code
+  blocks and safe links as formatted text instead of raw markdown
+- **AND** wiki links in a note navigate to the matching note when one exists, unresolved targets
+  stay visible as plain chips, and the open note lists clickable outgoing and incoming links
 
 #### Scenario: Providers panel and seat links
 
@@ -151,15 +166,24 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   broadcasts
 - **AND** the inspector lets the user override a seat's provider and optional model, persisted to
   the local seat override file
+- **AND** when the selected provider supports reasoning effort, the inspector also offers a
+  reasoning-effort selector (provider default, low, medium, high, extra high, max) persisted to the
+  local seat override file, and hides it for CLIs without effort support
+- **AND** CLI pickers in the composer and inspector mark providers not detected on PATH as not
+  installed, and show an inline warning when the effective CLI for a task or seat is unavailable
 
 #### Scenario: Projects panel
 
-- **WHEN** the user adds or removes a git project from the Projects tab or creates a routine from
+- **WHEN** the user adds, edits or removes a git project from the Projects tab or creates a routine from
   the Routines tab
-- **THEN** the server validates the folder or routine, persists the change to the local
+- **THEN** the server validates the folder, branch or routine, persists the change to the local
   configuration and broadcasts the updated list
-- **AND** submitting empty required fields validates on submit with inline field errors and focus
-  on the first invalid control
+- **AND** editing a project lets the owner change its name, path and optional default branch
+  inline while keeping its id stable
+- **AND** submitting empty or invalid project fields (name, path, branch) or routine fields
+  (title, instructions, schedule, seat, project, model) validates on submit with inline field
+  errors announced in an alert region, wired through `aria-invalid`/`aria-describedby`, and focus
+  moves to the first invalid control
 - **AND** removing a project or deleting a routine asks for confirmation naming the item before
   calling the server
 - **AND** the Projects panel accurately describes multi-provider local CLI execution and owner
@@ -178,6 +202,8 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   model, project, status, last prompt, current tool and recent tool history
 - **AND** a hint about installing Claude Code terminal hooks is shown when hooks are not installed,
   while office-launched sessions from every provider remain visible
+- **AND** each card shows how long an active session has been running and how long ago it last
+  updated, or how long ago it ended and how long it lasted
 
 ### Requirement: Application shell and navigation
 
@@ -208,6 +234,15 @@ consistent dark styling, accessible controls and visible system status.
 - **WHEN** the page is served
 - **THEN** the document includes a title, description, dark colour-scheme declaration, favicon
   reference, web manifest and a local-only indexing directive
+
+#### Scenario: Static asset delivery
+
+- **WHEN** a browser or client requests the built UI, a hashed asset under `/assets/`, or sends a
+  HEAD request
+- **THEN** hashed assets are served with a one-year immutable cache header and content length,
+  while the HTML shell, web manifest and other unhashed files are served with no-cache
+- **AND** HEAD responses return the same headers as GET without a body, and the web manifest uses
+  a JSON manifest content type
 
 #### Scenario: Keyboard and motion accessibility
 
@@ -244,10 +279,27 @@ The UI SHALL keep the owner's unsent work and reviewed task stable while state u
 - **WHEN** a task detail is shown and another task is created
 - **THEN** the detail panel and its actions keep targeting the same task
 
+#### Scenario: Copy branch or pull request link
+
+- **WHEN** a task is waiting for approval with a branch, or has a pull request link, and the user
+  clicks Copy branch or Copy PR link
+- **THEN** the branch name or pull request URL is copied to the clipboard
+- **AND** the button briefly confirms with Copied, or reports a copy error on the task
+
+#### Scenario: Deep-linkable task
+
+- **WHEN** the browser opens or navigates to a `#tasks/<id>` hash
+- **THEN** the Tasks tab opens with that task selected, and selecting another task updates the hash so the view can be refreshed or shared
+
 #### Scenario: Past schedule time
 
 - **WHEN** the user submits a task with a past or incomplete start time
 - **THEN** the composer shows a field error and creates no task
+
+#### Scenario: Duplicate quick submit
+
+- **WHEN** the user presses Ctrl+Enter or clicks Assign twice while a task request is in flight
+- **THEN** only one task is created and the second submission is ignored until the first finishes
 
 #### Scenario: WebGL unavailable
 
@@ -264,3 +316,17 @@ pointers form controls and buttons outside the 3D overlay SHALL be at least 44px
 
 - **WHEN** a touch user swipes vertically with one finger over the 3D scene
 - **THEN** the page scrolls, while sideways drags and two-finger gestures still move the camera
+
+### Requirement: Browser smoke verification
+
+The repository SHALL provide a Chrome DevTools Protocol browser smoke script for checking the
+built UI without adding a browser automation dependency.
+
+#### Scenario: Smoke check across tabs and viewports
+
+- **WHEN** the owner runs `npm run smoke` while the office server is running
+- **THEN** headless Chrome visits every tab at the listed desktop and mobile viewports and fails
+  on page exceptions, console errors, a missing heading or navigation item, or horizontal overflow
+- **AND** screenshots are saved to the output directory unless disabled
+- **AND** the base URL, output directory, Chrome executable, viewports, tabs and timeout can be
+  overridden from the command line, and the command exits non-zero on any failure

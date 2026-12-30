@@ -114,11 +114,52 @@ export function initials(name: string): string {
 
 export type TaskFilter = 'all' | 'active' | 'approval';
 
+export const TASK_STATUS_OPTIONS = [
+  'scheduled',
+  'queued',
+  'running',
+  'waiting_approval',
+  'approved',
+  'rejected',
+  'done',
+  'failed',
+  'cancelled',
+] as const;
+
+export interface TaskSearchFields {
+  status: string;
+  id?: string;
+  title?: string;
+  text?: string;
+  output?: string;
+  error?: string;
+  branch?: string;
+  agent?: string;
+  projectId?: string | null;
+}
+
+export interface TaskFilterQuery {
+  filter: TaskFilter;
+  status: 'all' | (typeof TASK_STATUS_OPTIONS)[number];
+  query: string;
+}
+
 /** Filters tasks for the task board so selection and counts stay aligned. */
 export function filterTasks<T extends { status: string }>(tasks: readonly T[], filter: TaskFilter): T[] {
   if (filter === 'approval') return tasks.filter((t) => t.status === 'waiting_approval');
   if (filter === 'active') return tasks.filter((t) => t.status === 'running' || t.status === 'queued' || t.status === 'scheduled');
   return [...tasks];
+}
+
+/** Applies the quick filter, exact status filter and case-insensitive text search together. */
+export function filterTaskList<T extends TaskSearchFields>(tasks: readonly T[], { filter, status, query }: TaskFilterQuery): T[] {
+  const needle = query.trim().toLowerCase();
+  return filterTasks(tasks, filter).filter((t) => {
+    if (status !== 'all' && t.status !== status) return false;
+    if (!needle) return true;
+    const fields = [t.id, t.title, t.text, t.output, t.error, t.branch, t.agent, t.projectId];
+    return fields.some((value) => typeof value === 'string' && value.toLowerCase().includes(needle));
+  });
 }
 
 /** A server-valid routine id (`^[a-z]…`, max 32) that is unique even for non-Latin or digit-led titles. */

@@ -43,8 +43,22 @@ The server SHALL validate the full routine list before saving it and reject inva
 
 ### Requirement: Routine controls and state
 
-The office SHALL expose controls to run, pause, resume, create and delete routines, and SHALL
+The office SHALL expose controls to run, pause, resume, create, edit and delete routines, and SHALL
 persist routine run state.
+
+#### Scenario: Create or edit a routine in the UI
+
+- **WHEN** the owner creates or edits a routine in the Routines tab
+- **THEN** the form offers pod, seat, title, instructions, approval requirement, optional
+  project target, optional CLI/model override, team mode, every supported schedule kind (daily,
+  weekdays, weekly on selected days, hourly window with interval and optional weekdays-only, or
+  every N minutes), an optional start date for time-based schedules, and a plain-English preview
+  that includes the start date
+- **AND** invalid schedules, start dates, project targets, team seats or model overrides are
+  rejected with a clear message before saving
+- **AND** editing preserves the routine's id, paused state and advanced settings such as team,
+  project, provider, model and start date, and clearing a target field removes it
+- **AND** routine cards display any configured project, CLI, model and team targeting
 
 #### Scenario: Manual run
 

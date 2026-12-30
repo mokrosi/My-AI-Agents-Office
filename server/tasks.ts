@@ -79,6 +79,10 @@ export interface TaskStoreOptions {
   onChange?: () => void;
   onAgentStatus?: (status: AgentStatus) => void;
   ownerRules?: () => string;
+  /** Coalescing window for log persistence; defaults to 250 ms. */
+  persistDebounceMs?: number;
+  /** Finished tasks kept in history; defaults to 100. Active and approval tasks are always kept. */
+  maxFinishedTasks?: number;
 }
 
 function git(cwd: string, args: string[]): string | null {
@@ -90,6 +94,26 @@ function git(cwd: string, args: string[]): string | null {
 function titleFromText(text: string): string {
   const firstLine = text.trim().split('\n')[0]?.trim() ?? 'Task';
   return firstLine.length > 80 ? `${firstLine.slice(0, 77)}...` : firstLine;
+}
+
+/** Branch names that are default branches for this repo: common names, configured, remote HEAD and init.defaultBranch. */
+export function defaultBranchNames(cwd: string, project: Pick<Project, 'defaultBranch'>): Set<string> {
+  const names = new Set(['main', 'master', 'HEAD']);
+  if (project.defaultBranch) names.add(project.defaultBranch);
+  const initDefault = git(cwd, ['config', '--get', 'init.defaultBranch']);
+  if (initDefault) names.add(initDefault);
+  const remotes = git(cwd, ['remote']);
+  for (const line of remotes?.split('\n') ?? []) {
+    const remote = line.trim();
+    if (!remote) continue;
+    const head = git(cwd, ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote}/HEAD`]);
+    if (head?.startsWith(`${remote}/`)) names.add(head.slice(remote.length + 1));
+  }
+  return names;
+}
+
+export function isDefaultBranch(cwd: string, project: Pick<Project, 'defaultBranch'>, branch: string): boolean {
+  return defaultBranchNames(cwd, project).has(branch);
 }
 
 let counter = 0;
@@ -104,9 +128,16 @@ export class TaskStore {
   private pumping = false;
   private readonly approving = new Set<string>();
   private readonly now: () => number;
+  /** Log lines arrive in bursts; persistence for them is coalesced while structural writes stay sync. */
+  private logPersistTimer: NodeJS.Timeout | null = null;
+  private readonly logPersistDelayMs: number;
+  private readonly maxFinishedTasks: number;
+  private static readonly FINISHED_STATUSES = new Set<Task["status"]>(["approved", "rejected", "done", "failed", "cancelled"]);
 
   constructor(private readonly opts: TaskStoreOptions) {
     this.now = opts.now ?? (() => Date.now());
+    this.logPersistDelayMs = opts.persistDebounceMs ?? 250;
+    this.maxFinishedTasks = opts.maxFinishedTasks ?? 100;
   }
 
   load(): void {
@@ -123,6 +154,7 @@ export class TaskStore {
       }
       return { ...t, logs: Array.isArray(t.logs) ? t.logs : [], sessions: Array.isArray(t.sessions) ? t.sessions : [] };
     });
+    this.pruneFinished();
   }
 
   /** Persists what `load` recovered and restarts tasks that were queued before a restart. */
@@ -140,6 +172,10 @@ export class TaskStore {
   }
 
   private persist(): void {
+    if (this.logPersistTimer) {
+      clearTimeout(this.logPersistTimer);
+      this.logPersistTimer = null;
+    }
     try {
       fs.mkdirSync(path.dirname(this.opts.tasksFile), { recursive: true });
       const tmp = `${this.opts.tasksFile}.tmp`;
@@ -150,19 +186,49 @@ export class TaskStore {
     }
   }
 
+  private pruneFinished(): void {
+    const finished = this.tasks
+      .filter((t) => TaskStore.FINISHED_STATUSES.has(t.status))
+      .sort((a, b) => b.createdAt - a.createdAt || (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+    if (finished.length <= this.maxFinishedTasks) return;
+    const remove = new Set(finished.slice(this.maxFinishedTasks).map((t) => t.id));
+    this.tasks = this.tasks.filter((t) => !remove.has(t.id));
+  }
+
   private changed(): void {
+    this.pruneFinished();
     this.persist();
     this.opts.onChange?.();
+  }
+
+  private scheduleLogPersist(): void {
+    if (this.logPersistTimer) return;
+    this.logPersistTimer = setTimeout(() => {
+      this.logPersistTimer = null;
+      this.persist();
+    }, this.logPersistDelayMs);
+    this.logPersistTimer.unref?.();
+  }
+
+  /** Writes any coalesced log updates immediately, e.g. on shutdown. */
+  flush(): void {
+    this.persist();
   }
 
   private setAgentStatus(status: AgentStatus): void {
     this.opts.onAgentStatus?.(status);
   }
 
-  private log(task: Task, kind: TaskLogEntry['kind'], text: string, agentId?: string): void {
-    task.logs.push({ t: this.now(), kind, text, ...(agentId ? { agentId } : {}) });
+  private appendLog(task: Task, entry: TaskLogEntry): void {
+    task.logs.push(entry);
     if (task.logs.length > 600) task.logs = task.logs.slice(-600);
-    this.changed();
+    // Notify live clients immediately but coalesce the disk write for log bursts.
+    this.opts.onChange?.();
+    this.scheduleLogPersist();
+  }
+
+  private log(task: Task, kind: TaskLogEntry['kind'], text: string, agentId?: string): void {
+    this.appendLog(task, { t: this.now(), kind, text, ...(agentId ? { agentId } : {}) });
   }
 
   resolveProject(task: Pick<Task, 'projectId'>): Project | null {
@@ -297,6 +363,16 @@ export class TaskStore {
       return task;
     }
     const cwd = resolveProjectPath(config, project);
+    if (isDefaultBranch(cwd, project, task.branch)) {
+      task.status = 'failed';
+      task.error = `Branch "${task.branch}" is a default branch for ${project.name}; the office will not push default branches.`;
+      task.finishedAt = this.now();
+      delete task.approval;
+      delete task.decision;
+      this.log(task, 'error', task.error);
+      this.changed();
+      return task;
+    }
     const head = git(cwd, ['rev-parse', `refs/heads/${task.branch}`]);
     if (task.approval?.sha && head !== task.approval.sha) {
       // The owner approved what they reviewed, not whatever landed on the branch since.
@@ -456,7 +532,7 @@ export class TaskStore {
     task.output = finalOutput.trim();
     const branch = git(cwd, ['branch', '--show-current']);
     const dirty = (git(cwd, ['status', '--porcelain']) ?? '').length > 0;
-    const onDefault = !branch || branch === 'main' || branch === 'master' || branch === 'HEAD' || branch === project.defaultBranch;
+    const onDefault = !branch || isDefaultBranch(cwd, project, branch);
     // Compare with where this branch was, not with whichever branch was checked out at the start.
     const tipBefore = branch && branch !== 'HEAD' ? tipsBefore.get(branch) : headBefore;
     const committedOnDefault = onDefault && Boolean(tipBefore) && git(cwd, ['rev-parse', 'HEAD']) !== tipBefore;
@@ -521,10 +597,8 @@ export class TaskStore {
       timeoutMs: this.opts.config.timeoutSeconds * 1000,
       onLog: (entry) => {
         const kind = entry.kind === 'tool' ? 'tool' : entry.kind;
-        task.logs.push({ ...entry, kind, agentId: agent.id });
-        if (task.logs.length > 600) task.logs = task.logs.slice(-600);
+        this.appendLog(task, { ...entry, kind, agentId: agent.id });
         this.setAgentStatus({ id: agent.id, status: 'working', taskId: task.id, activity: entry.kind === 'tool' ? entry.text : task.title, updatedAt: this.now() });
-        this.changed();
       },
       onSession: (sessionId) => {
         if (!task.sessions.includes(sessionId)) task.sessions.push(sessionId);
