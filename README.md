@@ -74,6 +74,8 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   version and login hint, sets the office
   default provider and re-checks CLI availability on demand; the Inspector overrides a seat's
   linked provider/model.
+- **Browser smoke check** — `npm run smoke` uses headless Chrome over CDP to visit every tab at
+  desktop and mobile viewports, fail on page errors or horizontal overflow, and save screenshots.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
 
 ## Architecture
@@ -408,6 +410,7 @@ renderer) following the character design and animation principles from `ClaudeAn
 | `npm run typecheck` | Strict TypeScript checks for client and server/test configs |
 | `npm test` | Run Vitest tests |
 | `npm run check` | Validate config, roster, brain, skills, routines and projects |
+| `npm run smoke` | Headless Chrome smoke check of every tab at desktop/mobile viewports (server must be running; flags: `--url`, `--out`, `--chrome`, `--viewports`, `--tabs`, `--timeout-ms`, `--no-screenshots`) |
 | `npm run verify` | typecheck + test + check + specs:validate + build |
 | `npm run specs:validate` | `openspec validate --all --strict` |
 | `npm run hooks:install` / `hooks:uninstall` | Install/remove the Claude Code hook relay |
@@ -429,7 +432,7 @@ src/office/           Room layout, procedural textures and the isometric room bu
 src/components/Clawd.ts  Procedural Three.js Clawd rig (Claude)
 src/components/characters.ts  Provider character selector (Clawd, Forge, Nomad, Pointer, Orbit)
 hooks/            Claude Code hook relay (coding-office-hook.mjs)
-scripts/          Hook installer/uninstaller
+scripts/          Hook installer/uninstaller and browser smoke script
 brain/            Engineering handbook notes (markdown + wiki links)
 skills/           Shipped skill playbooks (SKILL.md)
 tests/            Vitest suites (config, roster, skills, routines, live, runner, providers, provider-runner, tasks, hooks)

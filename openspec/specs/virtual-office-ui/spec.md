@@ -316,3 +316,17 @@ pointers form controls and buttons outside the 3D overlay SHALL be at least 44px
 
 - **WHEN** a touch user swipes vertically with one finger over the 3D scene
 - **THEN** the page scrolls, while sideways drags and two-finger gestures still move the camera
+
+### Requirement: Browser smoke verification
+
+The repository SHALL provide a Chrome DevTools Protocol browser smoke script for checking the
+built UI without adding a browser automation dependency.
+
+#### Scenario: Smoke check across tabs and viewports
+
+- **WHEN** the owner runs `npm run smoke` while the office server is running
+- **THEN** headless Chrome visits every tab at the listed desktop and mobile viewports and fails
+  on page exceptions, console errors, a missing heading or navigation item, or horizontal overflow
+- **AND** screenshots are saved to the output directory unless disabled
+- **AND** the base URL, output directory, Chrome executable, viewports, tabs and timeout can be
+  overridden from the command line, and the command exits non-zero on any failure
