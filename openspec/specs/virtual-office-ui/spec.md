@@ -264,6 +264,11 @@ The UI SHALL keep the owner's unsent work and reviewed task stable while state u
 - **WHEN** a task detail is shown and another task is created
 - **THEN** the detail panel and its actions keep targeting the same task
 
+#### Scenario: Deep-linkable task
+
+- **WHEN** the browser opens or navigates to a `#tasks/<id>` hash
+- **THEN** the Tasks tab opens with that task selected, and selecting another task updates the hash so the view can be refreshed or shared
+
 #### Scenario: Past schedule time
 
 - **WHEN** the user submits a task with a past or incomplete start time

@@ -63,8 +63,9 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   blinks, thinking sway with dots, working typing with monitor glow, waiting hops with an
   exclamation mark, error shakes). Orbit, zoom, reset view, hover for names, click-to-inspect, and
   keyboard-focusable seat and pod tags projected over the canvas.
-- **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs,
-  status badges for provider/model/hooks/connection, approval count), ReUI alerts and badges,
+- **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs and
+  deep-linkable `#tasks/<id>` task links, status badges for provider/model/hooks/connection,
+  approval count), ReUI alerts and badges,
   loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
   panel. The Providers tab shows each CLI's status, version and login hint, and sets the office
   default provider; the Inspector overrides a seat's linked provider/model.
