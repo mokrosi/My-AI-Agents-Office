@@ -5,6 +5,7 @@ import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
 import { providerAvailable, providerOptionLabel } from '../providerStatus.ts';
+import { createSubmitGuard } from '../submitGuard.ts';
 import { useDraft } from '../useDraft.ts';
 import Icon from './Icon.tsx';
 import { Alert, AlertDescription } from './reui/alert.tsx';
@@ -68,6 +69,8 @@ export default function Composer({ agents, config, providers, seatId, onCreated 
   // Latest draft for the async submit, so typing during a request is not overwritten.
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  // Locks before React re-renders, so two quick Ctrl+Enter presses create only one task.
+  const submitGuard = useRef(createSubmitGuard());
   const update = (patch: Partial<Draft>): void => setDraft({ ...draftRef.current, ...patch });
 
   useEffect(() => {
@@ -111,6 +114,7 @@ export default function Composer({ agents, config, providers, seatId, onCreated 
         return;
       }
     }
+    if (!submitGuard.current.tryAcquire()) return;
     setBusy(true);
     setError(null);
     setTextError(null);
@@ -132,6 +136,7 @@ export default function Composer({ agents, config, providers, seatId, onCreated 
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      submitGuard.current.release();
       setBusy(false);
     }
   };

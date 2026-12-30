@@ -269,6 +269,11 @@ The UI SHALL keep the owner's unsent work and reviewed task stable while state u
 - **WHEN** the user submits a task with a past or incomplete start time
 - **THEN** the composer shows a field error and creates no task
 
+#### Scenario: Duplicate quick submit
+
+- **WHEN** the user presses Ctrl+Enter or clicks Assign twice while a task request is in flight
+- **THEN** only one task is created and the second submission is ignored until the first finishes
+
 #### Scenario: WebGL unavailable
 
 - **WHEN** the browser cannot create a WebGL context
