@@ -266,6 +266,13 @@ The UI SHALL keep the owner's unsent work and reviewed task stable while state u
 - **WHEN** a task detail is shown and another task is created
 - **THEN** the detail panel and its actions keep targeting the same task
 
+#### Scenario: Copy branch or pull request link
+
+- **WHEN** a task is waiting for approval with a branch, or has a pull request link, and the user
+  clicks Copy branch or Copy PR link
+- **THEN** the branch name or pull request URL is copied to the clipboard
+- **AND** the button briefly confirms with Copied, or reports a copy error on the task
+
 #### Scenario: Deep-linkable task
 
 - **WHEN** the browser opens or navigates to a `#tasks/<id>` hash

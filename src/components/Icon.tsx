@@ -21,6 +21,7 @@ export type IconName =
   | 'trash'
   | 'edit'
   | 'external'
+  | 'copy'
   | 'send'
   | 'chevronDown'
   | 'chevronRight'
@@ -159,6 +160,12 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M13.5 5H19v5.5" />
       <path d="M19 5l-8 8" />
       <path d="M11 5H6.2A1.7 1.7 0 0 0 4.5 6.7v11.1A1.7 1.7 0 0 0 6.2 19.5h11.1a1.7 1.7 0 0 0 1.7-1.7V13" />
+    </>
+  ),
+  copy: (
+    <>
+      <rect x="8" y="8" width="11" height="11" rx="2" />
+      <path d="M16 8V6.5A1.5 1.5 0 0 0 14.5 5h-8A1.5 1.5 0 0 0 5 6.5v8A1.5 1.5 0 0 0 6.5 16H8" />
     </>
   ),
   send: (

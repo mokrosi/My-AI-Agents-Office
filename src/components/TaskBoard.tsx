@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Agent, OfficeConfig, Task } from '../../shared/types.ts';
 import { post, timeAgo } from '../api.ts';
+import { copyToClipboard } from '../copy.ts';
 import { departmentColor } from '../departments.ts';
 import { PROVIDERS, resolveSeatProvider } from '../../shared/providers.ts';
 import {
@@ -43,6 +44,8 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<{ taskId: string; message: string } | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyTimer = useRef<number | null>(null);
   const activeCount = filterTasks(tasks, 'active').length;
   const approvalCount = filterTasks(tasks, 'approval').length;
   const visible = filterTasks(tasks, filter);
@@ -92,6 +95,27 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
     } finally {
       setBusy(null);
     }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    };
+  }, []);
+
+  const copy = async (text: string, key: string): Promise<void> => {
+    if (!selected) return;
+    const ok = await copyToClipboard(text);
+    if (!ok) {
+      setError({ taskId: selected.id, message: 'Could not copy to the clipboard.' });
+      return;
+    }
+    setCopied(key);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      setCopied(null);
+      copyTimer.current = null;
+    }, 2000);
   };
 
   const segBtn = (active: boolean): string =>
@@ -228,6 +252,23 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
                 <AlertDescription className="mt-1 block">
                   <p>{selected.approval.reason}</p>
                   <p className="text-foreground/80">{approvalOutcomeNote(Boolean(selected.branch), config.approval)}</p>
+                  {selected.branch && (
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                      <span className="font-medium text-foreground">Branch</span>
+                      <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-foreground/90">{selected.branch}</code>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void copy(selected.branch!, `branch:${selected.id}`)}
+                        className="h-7 gap-1.5 text-xs"
+                        aria-label={`Copy branch name ${selected.branch}`}
+                      >
+                        <Icon name={copied === `branch:${selected.id}` ? 'check' : 'copy'} size={12} />
+                        {copied === `branch:${selected.id}` ? 'Copied' : 'Copy branch'}
+                      </Button>
+                    </p>
+                  )}
                 </AlertDescription>
               </Alert>
             )}
@@ -238,14 +279,27 @@ export default function TaskBoard({ tasks, agents, config, selectedId, onSelect,
               </Alert>
             )}
             {selected.prUrl && (
-              <a
-                className="inline-flex w-fit items-center gap-1.5 text-[0.8rem] font-medium text-primary underline-offset-4 hover:underline"
-                href={selected.prUrl}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Open pull request <Icon name="external" size={13} />
-              </a>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  className="inline-flex w-fit items-center gap-1.5 text-[0.8rem] font-medium text-primary underline-offset-4 hover:underline"
+                  href={selected.prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open pull request <Icon name="external" size={13} />
+                </a>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void copy(selected.prUrl!, `pr:${selected.id}`)}
+                  className="h-7 gap-1.5 text-xs"
+                  aria-label={`Copy pull request link ${selected.prUrl}`}
+                >
+                  <Icon name={copied === `pr:${selected.id}` ? 'check' : 'copy'} size={12} />
+                  {copied === `pr:${selected.id}` ? 'Copied' : 'Copy PR link'}
+                </Button>
+              </div>
             )}
 
             <div className="grid gap-3 xl:grid-cols-2">

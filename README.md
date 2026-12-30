@@ -67,7 +67,9 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   deep-linkable `#tasks/<id>` task links, status badges for provider/model/hooks/connection,
   approval count), ReUI alerts and badges,
   loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
-  panel. The Providers tab shows each CLI's status, version and login hint, sets the office
+  panel. Waiting-approval tasks offer one-click copy of the feature branch name, and finished
+  tasks with a pull request offer copy of its link. The Providers tab shows each CLI's status,
+  version and login hint, sets the office
   default provider and re-checks CLI availability on demand; the Inspector overrides a seat's
   linked provider/model.
 - **OpenSpec integrated** — specs, archived change records, project skills and a pinned CLI.
