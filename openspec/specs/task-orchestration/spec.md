@@ -134,6 +134,14 @@ The office SHALL persist tasks to `data/tasks.json` and reload them on startup.
 - **WHEN** a task accumulates many log entries
 - **THEN** only the most recent 600 entries are retained
 
+#### Scenario: Finished task retention
+
+- **WHEN** more than the retention limit of finished tasks accumulates in memory or in
+  `data/tasks.json`
+- **THEN** only the most recently created finished tasks are kept, with the default limit of 100
+- **AND** queued, running, scheduled and waiting-approval tasks are never pruned
+- **AND** pruning is persisted to `data/tasks.json` alongside normal task writes
+
 #### Scenario: Coalesced log persistence
 
 - **WHEN** a running agent emits a burst of log lines

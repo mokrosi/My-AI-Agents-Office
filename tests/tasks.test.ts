@@ -57,7 +57,7 @@ function makeRunner(repo: string): FakeRunner {
   return runner;
 }
 
-function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig>; persistDebounceMs?: number } = {}) {
+function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker; config?: Partial<ResolvedConfig>; persistDebounceMs?: number; maxFinishedTasks?: number } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'co-store-'));
   tmpDirs.push(dir);
   const config: ResolvedConfig = {
@@ -78,6 +78,7 @@ function makeStore(repo: string, runner: FakeRunner, opts: { live?: LiveTracker;
     onChange: () => {},
     onAgentStatus: (s) => statuses.push(s),
     ...(opts.persistDebounceMs !== undefined ? { persistDebounceMs: opts.persistDebounceMs } : {}),
+    ...(opts.maxFinishedTasks !== undefined ? { maxFinishedTasks: opts.maxFinishedTasks } : {}),
   });
   return { store, config, dir, statuses };
 }
@@ -296,6 +297,59 @@ describe('TaskStore', () => {
     expect(fs.readFileSync(pendingFile, 'utf8')).toContain('coalesced-log');
     release();
     await settle(second.store);
+  });
+
+  it('prunes the oldest finished tasks while keeping active and approval tasks', async () => {
+    const repo = makeRepo();
+    const runner = makeRunner(repo);
+    const { store, dir } = makeStore(repo, runner, { maxFinishedTasks: 2 });
+    const ids: string[] = [];
+    for (const label of ['First', 'Second', 'Third']) {
+      const task = store.create({ text: label, dept: 'engineering' });
+      ids.push(task.id);
+      await settle(store);
+    }
+    expect(store.list().map((t) => t.id).sort()).toEqual([ids[1]!, ids[2]!].sort());
+    expect(store.get(ids[0]!)).toBeUndefined();
+    const persisted = JSON.parse(fs.readFileSync(path.join(dir, 'data', 'tasks.json'), 'utf8')) as { tasks: { id: string }[] };
+    expect(persisted.tasks.map((t) => t.id).sort()).toEqual([ids[1]!, ids[2]!].sort());
+
+    const config: ResolvedConfig = {
+      ...normalizeConfig({ name: 'Prune Test', projects: [{ id: 'app', name: 'App', path: repo }] }),
+      root: dir,
+      brainPath: path.join(ROOT, 'brain'),
+    };
+    const tasksFile = path.join(dir, 'prune.json');
+    const finished = Array.from({ length: 4 }, (_, i) => ({
+      id: `done-${i}`,
+      title: `Done ${i}`,
+      text: 'x',
+      dept: 'engineering',
+      agent: 'techlead',
+      projectId: 'app',
+      status: 'done',
+      source: 'user',
+      createdAt: i + 1,
+      finishedAt: i + 10,
+      logs: [],
+      sessions: [],
+    }));
+    fs.writeFileSync(
+      tasksFile,
+      JSON.stringify({
+        tasks: [
+          ...finished,
+          { id: 'waiting', title: 'Wait', text: 'x', dept: 'engineering', agent: 'techlead', projectId: 'app', status: 'waiting_approval', source: 'user', createdAt: 1, logs: [], sessions: [] },
+          { id: 'scheduled', title: 'Later', text: 'x', dept: 'engineering', agent: 'techlead', projectId: 'app', status: 'scheduled', source: 'user', createdAt: 1, at: Date.now() + 60_000, logs: [], sessions: [] },
+        ],
+      }),
+    );
+    const loaded = new TaskStore({ config, agents: roster.agents, skills, brainPath: config.brainPath, tasksFile, runner, maxFinishedTasks: 2 });
+    loaded.load();
+    loaded.resume();
+    expect(loaded.list().map((t) => t.id).sort()).toEqual(['done-2', 'done-3', 'scheduled', 'waiting'].sort());
+    const prunedFile = JSON.parse(fs.readFileSync(tasksFile, 'utf8')) as { tasks: { id: string }[] };
+    expect(prunedFile.tasks.map((t) => t.id).sort()).toEqual(['done-2', 'done-3', 'scheduled', 'waiting'].sort());
   });
 
   it('runs a team task as lead plan, specialists and lead synthesis', async () => {

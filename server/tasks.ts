@@ -81,6 +81,8 @@ export interface TaskStoreOptions {
   ownerRules?: () => string;
   /** Coalescing window for log persistence; defaults to 250 ms. */
   persistDebounceMs?: number;
+  /** Finished tasks kept in history; defaults to 100. Active and approval tasks are always kept. */
+  maxFinishedTasks?: number;
 }
 
 function git(cwd: string, args: string[]): string | null {
@@ -109,10 +111,13 @@ export class TaskStore {
   /** Log lines arrive in bursts; persistence for them is coalesced while structural writes stay sync. */
   private logPersistTimer: NodeJS.Timeout | null = null;
   private readonly logPersistDelayMs: number;
+  private readonly maxFinishedTasks: number;
+  private static readonly FINISHED_STATUSES = new Set<Task["status"]>(["approved", "rejected", "done", "failed", "cancelled"]);
 
   constructor(private readonly opts: TaskStoreOptions) {
     this.now = opts.now ?? (() => Date.now());
     this.logPersistDelayMs = opts.persistDebounceMs ?? 250;
+    this.maxFinishedTasks = opts.maxFinishedTasks ?? 100;
   }
 
   load(): void {
@@ -129,6 +134,7 @@ export class TaskStore {
       }
       return { ...t, logs: Array.isArray(t.logs) ? t.logs : [], sessions: Array.isArray(t.sessions) ? t.sessions : [] };
     });
+    this.pruneFinished();
   }
 
   /** Persists what `load` recovered and restarts tasks that were queued before a restart. */
@@ -160,7 +166,17 @@ export class TaskStore {
     }
   }
 
+  private pruneFinished(): void {
+    const finished = this.tasks
+      .filter((t) => TaskStore.FINISHED_STATUSES.has(t.status))
+      .sort((a, b) => b.createdAt - a.createdAt || (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+    if (finished.length <= this.maxFinishedTasks) return;
+    const remove = new Set(finished.slice(this.maxFinishedTasks).map((t) => t.id));
+    this.tasks = this.tasks.filter((t) => !remove.has(t.id));
+  }
+
   private changed(): void {
+    this.pruneFinished();
     this.persist();
     this.opts.onChange?.();
   }
