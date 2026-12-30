@@ -28,15 +28,34 @@ function titleOf(content: string, relPath: string): string {
   return path.basename(relPath, '.md').replace(/[-_]/g, ' ');
 }
 
-function excerptOf(content: string): string {
+function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[\[([^\]|#]+)(?:\|([^\]]*)|#[^\]]*)?\]\]/g, (_match, target: string, label: string | undefined) => label?.trim() || target.trim())
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|\W)\*([^*]+)\*(?=\W|$)/g, '$1$2')
+    .replace(/(^|\W)_([^_]+)_(?=\W|$)/g, '$1$2');
+}
+
+function excerptOf(content: string, maxChars = 180): string {
   const body = content
     .replace(/^---[\s\S]*?---\s*/m, '')
     .split('\n')
-    .filter((line) => line.trim() && !line.startsWith('#') && !line.startsWith('- [['))
-    .slice(0, 3)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !line.startsWith('- [[') && !line.startsWith('```'))
+    .map((line) => stripInlineMarkdown(line.replace(/^(?:[-*+]|\d+[.)]|>)\s+/, '')))
+    .filter(Boolean)
+    .slice(0, 4)
     .join(' ')
-    .replace(/\[\[([^\]]+)\]\]/g, '$1');
-  return body.slice(0, 180);
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (body.length <= maxChars) return body;
+  const cut = body.slice(0, maxChars);
+  const lastSpace = cut.lastIndexOf(' ');
+  const shortened = (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).replace(/[\s,.;:!?–—-]+$/, '');
+  return `${shortened}…`;
 }
 
 /** Loads every markdown note under brain/ (recursively, skipping the brain's private "Agents Office" folder). */
