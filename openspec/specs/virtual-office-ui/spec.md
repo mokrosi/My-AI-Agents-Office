@@ -125,6 +125,17 @@ progress, logs and approval requests.
 - **AND** action errors render next to the task actions and run-log content is bounded in a
   scrollable region
 
+#### Scenario: Task search and status filter
+
+- **WHEN** the user types in the task search box, picks an exact status (such as Failed or Waiting
+  for approval) or combines either with All, Active or Approvals
+- **THEN** the task list shows only tasks matching the text across title, prompt, output, error,
+  branch, seat, project, id and status filters, case-insensitively
+- **AND** a result count is announced and the detail panel never shows a task hidden by the active
+  filters
+- **AND** selecting a task outside the active filters or clearing the filters restores visibility,
+  and clearing filters restores the full task list
+
 ### Requirement: Office panels
 
 The UI SHALL provide dedicated views for the team, providers, live sessions, routines, skills,

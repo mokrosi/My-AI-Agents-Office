@@ -68,7 +68,8 @@ The office drives these CLIs directly, each with its own login. It needs no mode
   approval count), ReUI alerts and badges,
   loading skeletons, reduced-motion support, skip link, announced form errors wired to fields
   with `aria-invalid`/`aria-describedby`, and a compact floor guide/inspector side
-  panel. Waiting-approval tasks offer one-click copy of the feature branch name, and finished
+  panel. The task board supports text search and exact status filtering alongside the All, Active
+  and Approvals views. Waiting-approval tasks offer one-click copy of the feature branch name, and finished
   tasks with a pull request offer copy of its link. The Providers tab shows each CLI's status,
   version and login hint, sets the office
   default provider and re-checks CLI availability on demand; the Inspector overrides a seat's
