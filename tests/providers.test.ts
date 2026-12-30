@@ -48,6 +48,7 @@ describe('provider catalogue', () => {
     }
     expect(PROVIDERS.claude.command).toBe('claude');
     expect(PROVIDERS.cursor.command).toBe('cursor-agent');
+    expect(PROVIDER_LIST.filter((p) => p.supportsEffort).map((p) => p.id)).toEqual(['claude', 'codex', 'agy']);
   });
 
   it('validates and normalizes models per provider', () => {
@@ -161,6 +162,16 @@ describe('provider API persistence', () => {
       expect(localAgents.agents).toContainEqual(expect.objectContaining({ id: 'backend', provider: 'cursor', model: 'auto' }));
       const state2 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; provider?: string; model?: string }[] } };
       expect(state2.roster.agents.find((a) => a.id === 'backend')).toMatchObject({ provider: 'cursor', model: 'auto' });
+
+      const badEffort = await postJson('/api/agents/backend', { effort: 'extreme' });
+      expect(badEffort.status).toBe(400);
+      const okEffort = await postJson('/api/agents/backend', { effort: 'high' });
+      expect(okEffort.status).toBe(200);
+      const state3 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; effort?: string }[] } };
+      expect(state3.roster.agents.find((a) => a.id === 'backend')?.effort).toBe('high');
+      await postJson('/api/agents/backend', { effort: '' });
+      const state4 = (await (await fetch(`${base}/api/state`)).json()) as { roster: { agents: { id: string; effort?: string }[] } };
+      expect(state4.roster.agents.find((a) => a.id === 'backend')?.effort).toBeUndefined();
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

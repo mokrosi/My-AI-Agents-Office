@@ -155,6 +155,9 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   broadcasts
 - **AND** the inspector lets the user override a seat's provider and optional model, persisted to
   the local seat override file
+- **AND** when the selected provider supports reasoning effort, the inspector also offers a
+  reasoning-effort selector (provider default, low, medium, high, extra high, max) persisted to the
+  local seat override file, and hides it for CLIs without effort support
 
 #### Scenario: Projects panel
 

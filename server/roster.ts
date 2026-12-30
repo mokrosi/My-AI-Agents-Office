@@ -1,6 +1,6 @@
 import path from 'node:path';
-import type { Agent, Department, DepartmentId, EffortId, ModelId, RosterResult } from '../shared/types.ts';
-import { CLAUDE_MODELS, isProviderId, isValidModelForProvider } from '../shared/providers.ts';
+import type { Agent, Department, DepartmentId, ModelId, RosterResult } from '../shared/types.ts';
+import { CLAUDE_MODELS, EFFORTS, isProviderId, isValidModelForProvider } from '../shared/providers.ts';
 import { readJson, ROOT } from './config.ts';
 
 export const DEPARTMENTS: Department[] = [
@@ -13,7 +13,7 @@ export const DEPARTMENTS: Department[] = [
 
 export const DEPARTMENT_IDS: DepartmentId[] = DEPARTMENTS.map((d) => d.id);
 export const MODELS: ModelId[] = [...CLAUDE_MODELS];
-export const EFFORTS: EffortId[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+export { EFFORTS };
 
 const EDITABLE = ['name', 'role', 'does', 'tools', 'brief', 'provider', 'model', 'effort'] as const;
 

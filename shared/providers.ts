@@ -1,4 +1,4 @@
-import type { Agent, OfficeConfig, ProviderId } from './types.ts';
+import type { Agent, EffortId, OfficeConfig, ProviderId } from './types.ts';
 
 /**
  * Catalogue of the local coding-agent CLIs the office can link to. Shared by the server (runner,
@@ -20,11 +20,21 @@ export interface ProviderDefinition {
   defaultModel: string;
   /** Suggested model ids shown in UI pickers (not an allowlist). */
   models: string[];
+  /** Whether the CLI accepts a reasoning-effort flag. */
+  supportsEffort: boolean;
   /** How the owner signs in to the CLI outside the office. */
   loginHint: string;
 }
 
 export const CLAUDE_MODELS = ['sonnet', 'opus', 'fable'] as const;
+export const EFFORTS: EffortId[] = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const EFFORT_LABELS: Record<EffortId, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'Extra high',
+  max: 'Max',
+};
 
 export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
   claude: {
@@ -37,6 +47,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     tagline: 'Anthropic Claude Code CLI — the office default with a strict tool allowlist.',
     defaultModel: 'sonnet',
     models: ['sonnet', 'opus', 'fable'],
+    supportsEffort: true,
     loginHint: 'Run `claude` once in a terminal and sign in with your Anthropic account.',
   },
   codex: {
@@ -49,6 +60,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     tagline: 'OpenAI Codex CLI — sandboxed workspace-write coding runs.',
     defaultModel: 'gpt-5.3-codex',
     models: ['gpt-5.3-codex', 'gpt-5.3-codex-high', 'gpt-5.3-codex-xhigh', 'gpt-5.2'],
+    supportsEffort: true,
     loginHint: 'Run `codex` once in a terminal and sign in with your ChatGPT account.',
   },
   opencode: {
@@ -61,6 +73,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     tagline: 'OpenCode CLI — provider-agnostic open-source coding agent.',
     defaultModel: '',
     models: ['groq/openai/gpt-oss-120b', 'huggingface/deepseek-ai/DeepSeek-V4.1-Flash'],
+    supportsEffort: false,
     loginHint: 'Run `opencode auth login` (or configure opencode.json) to connect a model provider.',
   },
   cursor: {
@@ -73,6 +86,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
     tagline: 'Cursor CLI — print-mode agent with workspace tools and stream-json output.',
     defaultModel: 'auto',
     models: ['auto', 'gpt-5.3-codex-high', 'claude-sonnet-5-thinking-high', 'grok-4.7-medium'],
+    supportsEffort: false,
     loginHint: 'Run `cursor-agent login` or `cursor-agent status` to sign in to Cursor.',
   },
   agy: {
@@ -90,6 +104,7 @@ export const PROVIDERS: Record<ProviderId, ProviderDefinition> = {
       'gemini-4-hydrogen-high',
       'gemini-4-hydrogen-xhigh',
     ],
+    supportsEffort: true,
     loginHint: 'Run `agy login` to sign in with your Google account.',
   },
 };

@@ -218,7 +218,8 @@ The roster lives in `office.agents.json` and links seats across all five provide
 Codex 5, OpenCode 4, Cursor 4, Agy 4). Local customisation goes in `office.agents.local.json`
 with entries `{ "id": "<seat id>", "name"?, "role"?, "does"?, "brief"?, "tools"?, "provider"?, "model"?, "effort"? }`;
 `id`, `department` and `lead` cannot be changed locally so pod ownership stays valid. You can
-also select a provider/model for a seat in the Inspector (`POST /api/agents/:id`).
+also select a provider/model for a seat (and reasoning effort where the CLI supports it) in the
+Inspector (`POST /api/agents/:id`).
 
 ## Routines
 
@@ -328,8 +329,8 @@ Provider and model can also be changed at runtime:
 - **Providers tab** — set the office default provider (`POST /api/providers/default`, persisted to
   `office.config.local.json`). The panel shows each CLI's command, availability, detected version,
   default model, model suggestions and login hint.
-- **Inspector** — link a seat to another provider and optional model override
-  (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
+- **Inspector** — link a seat to another provider, optional model override and reasoning effort
+  for Claude, Codex and Agy (`POST /api/agents/:id`, persisted to `office.agents.local.json`).
 - **Composer** — override provider and/or model for a single task (`POST /api/tasks`).
 
 Credentials stay in each CLI's own login/config; the office never reads, stores or prints them.
