@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Agent, DepartmentId, OfficeState, ProviderId, Routine, RoutineWhen } from '../../shared/types.ts';
 import { PROVIDER_LIST, PROVIDERS, defaultModelFor, isValidModelForProvider, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
 import { DAY_NAMES, describeWhen } from '../../shared/routine-schedule.ts';
+import { fieldErrorProps } from '../a11y.ts';
 import { post, timeAgo } from '../api.ts';
 import { departmentLabel, DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName, routineId } from '../format.ts';
@@ -26,7 +27,7 @@ export default function RoutinesPanel({ state }: Props) {
   const agents: Agent[] = state.roster.agents;
   const [actionError, setActionError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [invalidField, setInvalidField] = useState<'title' | 'text' | 'schedule' | 'project' | 'model' | null>(null);
+  const [invalidField, setInvalidField] = useState<'title' | 'text' | 'schedule' | 'project' | 'model' | 'agent' | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -43,6 +44,10 @@ export default function RoutinesPanel({ state }: Props) {
   const [confirmDelete, setConfirmDelete] = useState<Routine | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  const projectRef = useRef<HTMLSelectElement>(null);
+  const modelRef = useRef<HTMLInputElement>(null);
+  const seatRef = useRef<HTMLSelectElement>(null);
+  const scheduleRef = useRef<HTMLFieldSetElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
 
   const members = agents.filter((a) => a.department === dept);
@@ -96,6 +101,19 @@ export default function RoutinesPanel({ state }: Props) {
     setInvalidField(null);
     setShowForm(true);
   };
+
+  const focusSchedule = (): void => {
+    window.requestAnimationFrame(() => {
+      scheduleRef.current?.querySelector<HTMLElement>('select, input, button')?.focus();
+    });
+  };
+
+  const scheduleErrorProps = fieldErrorProps(
+    'schedule',
+    invalidField,
+    formError ? 'routine-form-error' : null,
+    schedulePreview.when ? 'routine-schedule-preview' : undefined,
+  );
 
   const updateSched = (patch: Partial<ScheduleDraft>): void => {
     setSched((s) => ({ ...s, ...patch }));
@@ -154,23 +172,28 @@ export default function RoutinesPanel({ state }: Props) {
     if (!when) {
       setFormError(scheduleError ?? 'Choose a valid schedule.');
       setInvalidField('schedule');
+      focusSchedule();
       return;
     }
     const finalWhen: RoutineWhen = when;
     if (projectId && !config.projects.some((p) => p.id === projectId)) {
       setFormError('Choose an existing project or leave it on the default project.');
       setInvalidField('project');
+      projectRef.current?.focus();
       return;
     }
     const agent = team ? (lead?.id ?? '') : agentId || lead?.id || members[0]?.id || '';
     if (!agent) {
       setFormError('Choose a seat for this routine.');
+      setInvalidField('agent');
+      seatRef.current?.focus();
       return;
     }
     const trimmedModel = model.trim();
     if (trimmedModel && !isValidModelForProvider(effectiveProvider, trimmedModel)) {
       setFormError(`Invalid model "${trimmedModel}" for ${effectiveProvider}.`);
       setInvalidField('model');
+      modelRef.current?.focus();
       return;
     }
     const next: Routine = {
@@ -271,8 +294,7 @@ export default function RoutinesPanel({ state }: Props) {
                 }
               }}
               maxLength={90}
-              aria-invalid={invalidField === 'title'}
-              aria-describedby={invalidField === 'title' && formError ? 'routine-form-error' : undefined}
+              {...fieldErrorProps('title', invalidField, formError ? 'routine-form-error' : null)}
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -289,8 +311,7 @@ export default function RoutinesPanel({ state }: Props) {
                   setFormError(null);
                 }
               }}
-              aria-invalid={invalidField === 'text'}
-              aria-describedby={invalidField === 'text' && formError ? 'routine-form-error' : undefined}
+              {...fieldErrorProps('text', invalidField, formError ? 'routine-form-error' : null)}
             />
           </label>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -320,10 +341,18 @@ export default function RoutinesPanel({ state }: Props) {
             <label className="flex flex-col gap-1">
               <span className="field-label">Seat</span>
               <select
+                ref={seatRef}
                 className="select-field"
                 value={team ? (lead?.id ?? '') : agentId}
-                onChange={(e) => setAgentId(e.target.value)}
+                onChange={(e) => {
+                  setAgentId(e.target.value);
+                  if (invalidField === 'agent') {
+                    setInvalidField(null);
+                    setFormError(null);
+                  }
+                }}
                 disabled={team}
+                {...fieldErrorProps('agent', invalidField, formError ? 'routine-form-error' : null)}
               >
                 <option value="">Lead (auto)</option>
                 {members.map((a) => (
@@ -338,6 +367,7 @@ export default function RoutinesPanel({ state }: Props) {
             <label className="flex flex-col gap-1">
               <span className="field-label">Project</span>
               <select
+                ref={projectRef}
                 className="select-field"
                 value={projectId}
                 onChange={(e) => {
@@ -347,8 +377,7 @@ export default function RoutinesPanel({ state }: Props) {
                     setFormError(null);
                   }
                 }}
-                aria-invalid={invalidField === 'project'}
-                aria-describedby={invalidField === 'project' && formError ? 'routine-form-error' : undefined}
+                {...fieldErrorProps('project', invalidField, formError ? 'routine-form-error' : null)}
               >
                 <option value="">Default project</option>
                 {config.projects.map((p) => (
@@ -390,6 +419,7 @@ export default function RoutinesPanel({ state }: Props) {
             <label className="flex flex-col gap-1">
               <span className="field-label">Model</span>
               <Input
+                ref={modelRef}
                 list="routine-models"
                 value={model}
                 onChange={(e) => {
@@ -400,8 +430,7 @@ export default function RoutinesPanel({ state }: Props) {
                   }
                 }}
                 placeholder={`Default: ${modelLabel(provider ? defaultModelFor(provider) : seatRun.model)}`}
-                aria-invalid={invalidField === 'model'}
-                aria-describedby={invalidField === 'model' && formError ? 'routine-form-error' : undefined}
+                {...fieldErrorProps('model', invalidField, formError ? 'routine-form-error' : null)}
                 className="font-mono text-base md:text-xs"
               />
               <datalist id="routine-models">
@@ -425,7 +454,12 @@ export default function RoutinesPanel({ state }: Props) {
               Team run
             </label>
           </div>
-          <fieldset className="flex flex-col gap-2.5 rounded-lg border border-border p-3">
+          <fieldset
+            ref={scheduleRef}
+            aria-invalid={invalidField === 'schedule' || undefined}
+            aria-describedby={scheduleErrorProps['aria-describedby']}
+            className="flex flex-col gap-2.5 rounded-lg border border-border p-3"
+          >
             <legend className="px-1 text-xs font-medium text-muted-foreground">Schedule</legend>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               <label className="flex flex-col gap-1">
@@ -437,6 +471,7 @@ export default function RoutinesPanel({ state }: Props) {
                     const kind = e.target.value as RoutineWhen['kind'];
                     updateSched(kind === 'minutes' ? { kind, start: '' } : { kind });
                   }}
+                  {...scheduleErrorProps}
                 >
                   <option value="daily">Daily</option>
                   <option value="weekdays">Weekdays</option>
@@ -452,6 +487,7 @@ export default function RoutinesPanel({ state }: Props) {
                     type="time"
                     value={sched.at}
                     onChange={(e) => updateSched({ at: e.target.value })}
+                    {...scheduleErrorProps}
                     className="font-mono text-base md:text-xs"
                   />
                 </label>
@@ -468,6 +504,7 @@ export default function RoutinesPanel({ state }: Props) {
                       value={sched.hourlyEvery}
                       onFocus={(e) => e.currentTarget.select()}
                       onChange={(e) => updateSched({ hourlyEvery: Number(e.target.value) })}
+                      {...scheduleErrorProps}
                       className="font-mono text-base md:text-xs"
                     />
                   </label>
@@ -477,6 +514,7 @@ export default function RoutinesPanel({ state }: Props) {
                       type="time"
                       value={sched.from}
                       onChange={(e) => updateSched({ from: e.target.value })}
+                      {...scheduleErrorProps}
                       className="font-mono text-base md:text-xs"
                     />
                   </label>
@@ -486,6 +524,7 @@ export default function RoutinesPanel({ state }: Props) {
                       type="time"
                       value={sched.to}
                       onChange={(e) => updateSched({ to: e.target.value })}
+                      {...scheduleErrorProps}
                       className="font-mono text-base md:text-xs"
                     />
                   </label>
@@ -501,6 +540,7 @@ export default function RoutinesPanel({ state }: Props) {
                     value={sched.minutesEvery}
                     onFocus={(e) => e.currentTarget.select()}
                     onChange={(e) => updateSched({ minutesEvery: Number(e.target.value) })}
+                    {...scheduleErrorProps}
                     className="font-mono text-base md:text-xs"
                   />
                 </label>
@@ -512,7 +552,7 @@ export default function RoutinesPanel({ state }: Props) {
                     type="date"
                     value={sched.start}
                     onChange={(e) => updateSched({ start: e.target.value })}
-                    aria-describedby="routine-schedule-preview"
+                    {...scheduleErrorProps}
                     className="font-mono text-base md:text-xs"
                   />
                 </label>
@@ -523,7 +563,12 @@ export default function RoutinesPanel({ state }: Props) {
                 <span className="field-label" id="routine-days-label">
                   Days
                 </span>
-                <div role="group" aria-labelledby="routine-days-label" className="flex flex-wrap gap-1.5">
+                <div
+                  role="group"
+                  aria-labelledby="routine-days-label"
+                  {...scheduleErrorProps}
+                  className="flex flex-wrap gap-1.5"
+                >
                   {DAY_NAMES.map((name, index) => (
                     <button
                       key={name}

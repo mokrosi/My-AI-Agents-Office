@@ -66,7 +66,8 @@ The office drives these CLIs directly, each with its own login. It needs no mode
 - **Polished app shell** — shadcn/ui + ReUI sidebar shell (collapsible rail, hash-routed tabs and
   deep-linkable `#tasks/<id>` task links, status badges for provider/model/hooks/connection,
   approval count), ReUI alerts and badges,
-  loading skeletons, reduced-motion support, skip link and a compact floor guide/inspector side
+  loading skeletons, reduced-motion support, skip link, announced form errors wired to fields
+  with `aria-invalid`/`aria-describedby`, and a compact floor guide/inspector side
   panel. Waiting-approval tasks offer one-click copy of the feature branch name, and finished
   tasks with a pull request offer copy of its link. The Providers tab shows each CLI's status,
   version and login hint, sets the office

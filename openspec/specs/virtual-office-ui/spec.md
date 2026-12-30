@@ -169,8 +169,10 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   configuration and broadcasts the updated list
 - **AND** editing a project lets the owner change its name, path and optional default branch
   inline while keeping its id stable
-- **AND** submitting empty required fields or an invalid branch validates on submit with inline
-  field errors, `aria-invalid`/`aria-describedby` wiring and focus on the first invalid control
+- **AND** submitting empty or invalid project fields (name, path, branch) or routine fields
+  (title, instructions, schedule, seat, project, model) validates on submit with inline field
+  errors announced in an alert region, wired through `aria-invalid`/`aria-describedby`, and focus
+  moves to the first invalid control
 - **AND** removing a project or deleting a routine asks for confirmation naming the item before
   calling the server
 - **AND** the Projects panel accurately describes multi-provider local CLI execution and owner

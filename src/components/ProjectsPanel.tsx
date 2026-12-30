@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { OfficeConfig, Project } from '../../shared/types.ts';
 import { normalizeDefaultBranch } from '../../shared/project.ts';
+import { fieldErrorProps } from '../a11y.ts';
 import { del, patch, post } from '../api.ts';
 import ConfirmDialog from './ConfirmDialog.tsx';
 import Icon from './Icon.tsx';
@@ -217,8 +218,7 @@ export default function ProjectsPanel({ config }: Props) {
                   setError(null);
                 }
               }}
-              aria-invalid={invalidField === 'name'}
-              aria-describedby={invalidField === 'name' && error ? 'projects-error' : undefined}
+              {...fieldErrorProps('name', invalidField, error ? 'projects-error' : null)}
             />
           </label>
           <label className="flex flex-col gap-1">
@@ -234,8 +234,7 @@ export default function ProjectsPanel({ config }: Props) {
                   setError(null);
                 }
               }}
-              aria-invalid={invalidField === 'path'}
-              aria-describedby={invalidField === 'path' && error ? 'projects-error' : undefined}
+              {...fieldErrorProps('path', invalidField, error ? 'projects-error' : null)}
               className="font-mono text-base md:text-xs"
             />
           </label>
@@ -253,8 +252,7 @@ export default function ProjectsPanel({ config }: Props) {
               }}
               placeholder="main / master"
               maxLength={160}
-              aria-invalid={invalidField === 'defaultBranch'}
-              aria-describedby={invalidField === 'defaultBranch' && error ? 'projects-error' : undefined}
+              {...fieldErrorProps('defaultBranch', invalidField, error ? 'projects-error' : null)}
               className="font-mono text-base md:text-xs"
             />
           </label>
@@ -303,8 +301,7 @@ export default function ProjectsPanel({ config }: Props) {
                       }
                     }}
                     maxLength={80}
-                    aria-invalid={editInvalid === 'name'}
-                    aria-describedby={editInvalid === 'name' && editError ? 'project-edit-error' : undefined}
+                    {...fieldErrorProps('name', editInvalid, editError ? 'project-edit-error' : null)}
                   />
                 </label>
                 <label className="flex flex-col gap-1">
@@ -319,8 +316,7 @@ export default function ProjectsPanel({ config }: Props) {
                         setEditError(null);
                       }
                     }}
-                    aria-invalid={editInvalid === 'path'}
-                    aria-describedby={editInvalid === 'path' && editError ? 'project-edit-error' : undefined}
+                    {...fieldErrorProps('path', editInvalid, editError ? 'project-edit-error' : null)}
                     className="font-mono text-base md:text-xs"
                   />
                 </label>
@@ -338,8 +334,7 @@ export default function ProjectsPanel({ config }: Props) {
                     }}
                     placeholder="main / master"
                     maxLength={160}
-                    aria-invalid={editInvalid === 'defaultBranch'}
-                    aria-describedby={editInvalid === 'defaultBranch' && editError ? 'project-edit-error' : undefined}
+                    {...fieldErrorProps('defaultBranch', editInvalid, editError ? 'project-edit-error' : null)}
                     className="font-mono text-base md:text-xs"
                   />
                 </label>

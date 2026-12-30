@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Agent, DepartmentId, OfficeConfig, ProviderId, ProviderStatus } from '../../shared/types.ts';
 import { PROVIDER_LIST, PROVIDERS, defaultModelFor, modelLabel, resolveSeatProvider } from '../../shared/providers.ts';
+import { fieldErrorProps } from '../a11y.ts';
 import { post } from '../api.ts';
 import { DEPARTMENTS } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
@@ -170,8 +171,7 @@ export default function Composer({ agents, config, providers, seatId, onCreated 
           title="Ctrl/⌘ Enter to assign"
           rows={2}
           aria-label="Task description"
-          aria-invalid={Boolean(textError)}
-          aria-describedby={textError ? 'composer-text-error' : undefined}
+          {...fieldErrorProps('text', textError ? 'text' : null, 'composer-text-error')}
           className="max-h-[40svh] min-h-[4.5rem] resize-y overscroll-contain text-base leading-relaxed md:text-[0.85rem]"
         />
         {textError && (
@@ -259,8 +259,7 @@ export default function Composer({ agents, config, providers, seatId, onCreated 
                 update({ when: e.target.value });
                 setWhenError(null);
               }}
-              aria-invalid={Boolean(whenError)}
-              aria-describedby={whenError ? 'composer-when-error' : undefined}
+              {...fieldErrorProps('when', whenError ? 'when' : null, 'composer-when-error')}
               className="font-mono text-base md:text-xs"
             />
           </Field>
