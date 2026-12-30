@@ -163,12 +163,14 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
 
 #### Scenario: Projects panel
 
-- **WHEN** the user adds or removes a git project from the Projects tab or creates a routine from
+- **WHEN** the user adds, edits or removes a git project from the Projects tab or creates a routine from
   the Routines tab
-- **THEN** the server validates the folder or routine, persists the change to the local
+- **THEN** the server validates the folder, branch or routine, persists the change to the local
   configuration and broadcasts the updated list
-- **AND** submitting empty required fields validates on submit with inline field errors and focus
-  on the first invalid control
+- **AND** editing a project lets the owner change its name, path and optional default branch
+  inline while keeping its id stable
+- **AND** submitting empty required fields or an invalid branch validates on submit with inline
+  field errors, `aria-invalid`/`aria-describedby` wiring and focus on the first invalid control
 - **AND** removing a project or deleting a routine asks for confirmation naming the item before
   calling the server
 - **AND** the Projects panel accurately describes multi-provider local CLI execution and owner

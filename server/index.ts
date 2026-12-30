@@ -4,6 +4,7 @@ import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { Agent, AgentStatus, DepartmentId, EffortId, OfficeState, Project, ProviderId, Routine, RoutineRunState, SkillSummary, WsMessage } from '../shared/types.ts';
 import { isProviderId, isValidModelForProvider, normalizeModelForProvider } from '../shared/providers.ts';
+import { normalizeDefaultBranch } from '../shared/project.ts';
 import { loadConfig, readJson, resolveProjectPath, ROOT, slug, type ResolvedConfig } from './config.ts';
 import { EFFORTS, loadRoster, validateRoster } from './roster.ts';
 import { loadBrain, readBrainNote } from './brain.ts';
@@ -527,17 +528,9 @@ export function startServer(root: string = ROOT): http.Server {
         const projectPath = String(body.path ?? '').trim();
         if (!name) return sendJson(res, 400, { error: 'Project name is required.' });
         if (!projectPath) return sendJson(res, 400, { error: 'Project path is required.' });
-        let defaultBranch: string | undefined;
-        if (body.defaultBranch !== undefined && body.defaultBranch !== null) {
-          if (typeof body.defaultBranch !== 'string') return sendJson(res, 400, { error: 'Default branch must be a branch name.' });
-          const trimmedBranch = body.defaultBranch.trim();
-          if (trimmedBranch) {
-            if (trimmedBranch.length > 160 || /[\s\u0000-\u001f\u007f]/.test(trimmedBranch)) {
-              return sendJson(res, 400, { error: 'Default branch must be a single branch name like main or develop.' });
-            }
-            defaultBranch = trimmedBranch;
-          }
-        }
+        const branchResult = normalizeDefaultBranch(body.defaultBranch);
+        if (!branchResult.ok) return sendJson(res, 400, { error: branchResult.error });
+        const defaultBranch = branchResult.value;
         const abs = path.isAbsolute(projectPath) ? projectPath : path.resolve(root, projectPath);
         if (!fs.existsSync(abs)) return sendJson(res, 400, { error: `Folder does not exist: ${abs}` });
         if (!fs.existsSync(path.join(abs, '.git'))) return sendJson(res, 400, { error: `Folder is not a git repository: ${abs}` });
@@ -550,6 +543,42 @@ export function startServer(root: string = ROOT): http.Server {
         return sendJson(res, 201, { project, resolvedPath: resolveProjectPath(config, project) });
       }
       const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+      if (projectMatch && method === 'PATCH') {
+        const id = decodeURIComponent(projectMatch[1]!);
+        const project = config.projects.find((p) => p.id === id);
+        if (!project) return sendJson(res, 404, { error: 'Project not found.' });
+        const body = (await readBody(req)) as Partial<Project>;
+        let name = project.name;
+        if (body.name !== undefined) {
+          if (typeof body.name !== 'string' || !body.name.trim()) return sendJson(res, 400, { error: 'Project name is required.' });
+          name = body.name.trim();
+        }
+        let projectPath = project.path;
+        if (body.path !== undefined) {
+          if (typeof body.path !== 'string' || !body.path.trim()) return sendJson(res, 400, { error: 'Project path is required.' });
+          projectPath = body.path.trim();
+          const abs = path.isAbsolute(projectPath) ? projectPath : path.resolve(root, projectPath);
+          if (!fs.existsSync(abs)) return sendJson(res, 400, { error: `Folder does not exist: ${abs}` });
+          if (!fs.existsSync(path.join(abs, '.git'))) return sendJson(res, 400, { error: `Folder is not a git repository: ${abs}` });
+        }
+        let defaultBranch = project.defaultBranch;
+        if ('defaultBranch' in body) {
+          const branchResult = normalizeDefaultBranch(body.defaultBranch);
+          if (!branchResult.ok) return sendJson(res, 400, { error: branchResult.error });
+          defaultBranch = branchResult.value;
+        }
+        const updated: Project = {
+          id: project.id,
+          name,
+          path: projectPath,
+          ...(defaultBranch ? { defaultBranch } : {}),
+        };
+        Object.assign(project, updated);
+        if (!defaultBranch) delete project.defaultBranch;
+        saveLocalProjects(config.projects);
+        office.broadcast();
+        return sendJson(res, 200, { project: updated, resolvedPath: resolveProjectPath(config, project) });
+      }
       if (projectMatch && method === 'DELETE') {
         const id = decodeURIComponent(projectMatch[1]!);
         const idx = config.projects.findIndex((p) => p.id === id);

@@ -57,6 +57,17 @@ The office SHALL manage configured git projects through the Projects API and per
 - **WHEN** a project name or path is missing, the folder does not exist, the folder is not a git repository, the derived id already exists, or the default branch contains whitespace
 - **THEN** the request is rejected with a clear error and configuration is unchanged
 
+#### Scenario: Editing a project
+
+- **WHEN** the owner edits a project's name, path or default branch in the Projects tab or sends an update to the project API
+- **THEN** the project keeps its id, validates the new path and branch, persists the changes to `office.config.local.json` and broadcasts the updated state
+- **AND** clearing the default branch removes that setting
+
+#### Scenario: Rejecting an invalid project update
+
+- **WHEN** an update names an unknown project, supplies an empty name or path, names a missing or non-git folder, or supplies an invalid default branch
+- **THEN** the update is rejected with a clear error and configuration is unchanged
+
 #### Scenario: Removing a project
 
 - **WHEN** the owner removes an existing project
