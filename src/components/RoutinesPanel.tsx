@@ -133,8 +133,7 @@ export default function RoutinesPanel({ state }: Props) {
       setFormError(scheduleError ?? 'Choose a valid schedule.');
       return;
     }
-    const existingStart = base && 'start' in base.when ? base.when.start : undefined;
-    const finalWhen: RoutineWhen = when.kind !== 'minutes' && existingStart ? { ...when, start: existingStart } : when;
+    const finalWhen: RoutineWhen = when;
     const members = agents.filter((a) => a.department === dept);
     const agent = agentId || members.find((a) => a.lead)?.id || members[0]?.id || '';
     if (!agent) {
@@ -293,7 +292,10 @@ export default function RoutinesPanel({ state }: Props) {
                 <select
                   className="select-field"
                   value={sched.kind}
-                  onChange={(e) => updateSched({ kind: e.target.value as RoutineWhen['kind'] })}
+                  onChange={(e) => {
+                    const kind = e.target.value as RoutineWhen['kind'];
+                    updateSched(kind === 'minutes' ? { kind, start: '' } : { kind });
+                  }}
                 >
                   <option value="daily">Daily</option>
                   <option value="weekdays">Weekdays</option>
@@ -362,6 +364,18 @@ export default function RoutinesPanel({ state }: Props) {
                   />
                 </label>
               )}
+              {sched.kind !== 'minutes' && (
+                <label className="flex flex-col gap-1">
+                  <span className="field-label">Start date (optional)</span>
+                  <Input
+                    type="date"
+                    value={sched.start}
+                    onChange={(e) => updateSched({ start: e.target.value })}
+                    aria-describedby="routine-schedule-preview"
+                    className="font-mono text-base md:text-xs"
+                  />
+                </label>
+              )}
             </div>
             {sched.kind === 'weekly' && (
               <div className="flex flex-col gap-1">
@@ -395,8 +409,8 @@ export default function RoutinesPanel({ state }: Props) {
               </label>
             )}
             {schedulePreview.when && (
-              <p className="text-xs text-muted-foreground" aria-live="polite">
-                {describeWhen(schedulePreview.when)}
+              <p id="routine-schedule-preview" className="text-xs text-muted-foreground" aria-live="polite">
+                Preview: {describeWhen(schedulePreview.when)} · times are local
               </p>
             )}
           </fieldset>

@@ -4,11 +4,9 @@ import type { Agent, Routine, RoutineWhen } from '../shared/types.ts';
 import { isProviderId, isValidModelForProvider } from '../shared/providers.ts';
 import { DEPARTMENT_IDS } from './roster.ts';
 import { readJson } from './config.ts';
-import { describeWhen, isValidTime } from '../shared/routine-schedule.ts';
+import { describeWhen, isValidStartDate, isValidTime } from '../shared/routine-schedule.ts';
 
 export { describeWhen, isValidTime };
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function minutesOf(s: string): number {
   const [h, m] = s.split(':').map(Number);
@@ -49,7 +47,7 @@ export function validateWhen(when: RoutineWhen | undefined, label: string): stri
   const problems: string[] = [];
   if (!when || typeof when !== 'object') return [`Routine "${label}": missing "when" schedule.`];
   const start = 'start' in when && when.start !== undefined ? when.start : undefined;
-  if (start !== undefined && !DATE.test(start)) problems.push(`Routine "${label}": start must be YYYY-MM-DD.`);
+  if (start !== undefined && !isValidStartDate(start)) problems.push(`Routine "${label}": start must be a valid YYYY-MM-DD date.`);
   switch (when.kind) {
     case 'daily':
     case 'weekdays':

@@ -1,5 +1,5 @@
 import type { RoutineWhen } from '../shared/types.ts';
-import { isValidTime } from '../shared/routine-schedule.ts';
+import { isValidStartDate, isValidTime } from '../shared/routine-schedule.ts';
 
 export interface ScheduleDraft {
   kind: RoutineWhen['kind'];
@@ -10,6 +10,7 @@ export interface ScheduleDraft {
   to: string;
   weekdaysOnly: boolean;
   minutesEvery: number;
+  start: string;
 }
 
 export function defaultScheduleDraft(): ScheduleDraft {
@@ -22,21 +23,31 @@ export function defaultScheduleDraft(): ScheduleDraft {
     to: '17:00',
     weekdaysOnly: true,
     minutesEvery: 30,
+    start: '',
   };
 }
 
 export function draftFromWhen(when: RoutineWhen): ScheduleDraft {
   const draft = defaultScheduleDraft();
+  const start = 'start' in when ? (when.start ?? '') : '';
   if (when.kind === 'hourly') {
-    return { ...draft, kind: 'hourly', hourlyEvery: when.every, from: when.from, to: when.to, weekdaysOnly: when.weekdaysOnly === true };
+    return {
+      ...draft,
+      kind: 'hourly',
+      hourlyEvery: when.every,
+      from: when.from,
+      to: when.to,
+      weekdaysOnly: when.weekdaysOnly === true,
+      start,
+    };
   }
   if (when.kind === 'minutes') {
     return { ...draft, kind: 'minutes', minutesEvery: when.every };
   }
   if (when.kind === 'weekly') {
-    return { ...draft, kind: 'weekly', at: when.at, days: [...when.days].sort((a, b) => a - b) };
+    return { ...draft, kind: 'weekly', at: when.at, days: [...when.days].sort((a, b) => a - b), start };
   }
-  return { ...draft, kind: when.kind, at: when.at };
+  return { ...draft, kind: when.kind, at: when.at, start };
 }
 
 export function toggleDay(days: number[], day: number): number[] {
@@ -44,16 +55,20 @@ export function toggleDay(days: number[], day: number): number[] {
 }
 
 export function buildWhen(draft: ScheduleDraft): { when: RoutineWhen | null; error: string | null } {
+  if (draft.kind !== 'minutes' && draft.start && !isValidStartDate(draft.start)) {
+    return { when: null, error: 'Choose a valid start date (YYYY-MM-DD) or leave it empty.' };
+  }
+  const start = draft.kind !== 'minutes' && draft.start ? { start: draft.start } : {};
   switch (draft.kind) {
     case 'daily':
     case 'weekdays':
       if (!isValidTime(draft.at)) return { when: null, error: 'Choose a time for the routine.' };
-      return { when: { kind: draft.kind, at: draft.at }, error: null };
+      return { when: { kind: draft.kind, at: draft.at, ...start }, error: null };
     case 'weekly': {
       const days = [...new Set(draft.days)].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b);
       if (days.length === 0) return { when: null, error: 'Choose at least one day of the week.' };
       if (!isValidTime(draft.at)) return { when: null, error: 'Choose a time for the routine.' };
-      return { when: { kind: 'weekly', days, at: draft.at }, error: null };
+      return { when: { kind: 'weekly', days, at: draft.at, ...start }, error: null };
     }
     case 'hourly':
       if (!isValidTime(draft.from) || !isValidTime(draft.to)) return { when: null, error: 'Choose start and end times for the hourly window.' };
@@ -62,7 +77,7 @@ export function buildWhen(draft: ScheduleDraft): { when: RoutineWhen | null; err
         return { when: null, error: 'Hours between runs must be a whole number from 1 to 24.' };
       }
       return {
-        when: { kind: 'hourly', every: draft.hourlyEvery, from: draft.from, to: draft.to, weekdaysOnly: draft.weekdaysOnly },
+        when: { kind: 'hourly', every: draft.hourlyEvery, from: draft.from, to: draft.to, weekdaysOnly: draft.weekdaysOnly, ...start },
         error: null,
       };
     case 'minutes':
