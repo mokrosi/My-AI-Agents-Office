@@ -297,7 +297,8 @@ The Live tab shows activity from office runs and Claude Code terminals in real t
   `CO_OFFICE_RUN=1` so the Claude Code hook ignores their own events.
 - Each session keeps status (`idle`, `working`, `waiting`, `ended`), provider, project, cwd,
   model, last prompt, current tool and the last 40 tool uses. Ended sessions ignore further
-  events.
+  events. The Live tab shows active sessions' running time and last update, and ended sessions'
+  end time and total duration.
 
 ## Configuration
 

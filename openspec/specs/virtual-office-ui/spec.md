@@ -187,6 +187,8 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   model, project, status, last prompt, current tool and recent tool history
 - **AND** a hint about installing Claude Code terminal hooks is shown when hooks are not installed,
   while office-launched sessions from every provider remain visible
+- **AND** each card shows how long an active session has been running and how long ago it last
+  updated, or how long ago it ended and how long it lasted
 
 ### Requirement: Application shell and navigation
 

@@ -1,5 +1,5 @@
 import type { LiveSession } from '../../shared/types.ts';
-import { timeAgo } from '../api.ts';
+import { formatDuration, timeAgo } from '../api.ts';
 import { statusBadgeVariant, statusLabel } from '../format.ts';
 import { ProviderBadge } from './ProviderBadge.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
@@ -38,7 +38,11 @@ export default function LivePanel({ sessions, hooksInstalled, now }: Props) {
                   <span aria-hidden>·</span>
                   <ProviderBadge provider={s.provider ?? 'claude'} model={s.model} />
                   <span aria-hidden>·</span>
-                  <span className="tabular">{timeAgo(s.updatedAt, now)}</span>
+                  <span className="tabular">
+                    {s.status === 'ended'
+                      ? `ended ${timeAgo(s.updatedAt, now)} · lasted ${formatDuration(s.updatedAt - s.startedAt)}`
+                      : `running ${formatDuration(now - s.startedAt)} · updated ${timeAgo(s.updatedAt, now)}`}
+                  </span>
                 </div>
               </div>
               <Badge variant={statusBadgeVariant(s.status)} radius="full" size="sm" className="shrink-0">
