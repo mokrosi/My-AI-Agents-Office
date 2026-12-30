@@ -253,8 +253,10 @@ Schedule kinds: `daily` (`at`), `weekdays` (`at`), `weekly` (`days` + `at`), `ho
 - **Brain** (`brain/`, configurable via `brain` in config) — markdown notes read by the office. The
   shipped `brain/00-Meta/` is an engineering handbook: architecture, coding standards, engineering
   handbook, review checklist, testing strategy, definition of done, security checklist, release
-  process, incident runbook and logs. Notes support wiki links; broken links are reported.
-  Notes are injected into agent prompts (bounded excerpts) and browsable in the Brain tab.
+  process, incident runbook and logs. Notes support wiki links; broken links are reported. Notes
+  and skill playbooks are rendered as markdown in the Brain and Skills tabs, wiki links jump to
+  the linked note, and the open note shows outgoing and incoming links. Notes are injected into
+  agent prompts (bounded excerpts) and browsable in the Brain tab.
 - **Skills** (`skills/<name>/SKILL.md`) — playbooks with front matter:
 
   ```markdown

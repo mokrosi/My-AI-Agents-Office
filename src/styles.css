@@ -348,16 +348,6 @@ button.pick-card:not(:disabled):active {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.markdown {
-  width: 100%;
-  max-width: 72ch;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: 0.78rem;
-  line-height: 1.7;
-  color: var(--foreground);
-}
 .provider-mark {
   /* Solid colour swatch — no glow halo; large marks carry an inset ring via inline style. */
   border: 1px solid transparent;

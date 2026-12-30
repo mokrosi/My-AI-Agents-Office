@@ -3,6 +3,7 @@ import type { SkillSummary } from '../../shared/types.ts';
 import { api } from '../api.ts';
 import { departmentLabel } from '../departments.ts';
 import { agentDisplayName } from '../format.ts';
+import Markdown from './Markdown.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -109,7 +110,7 @@ export default function SkillsPanel({ skills }: Props) {
               <Skeleton className="h-3.5 w-full max-w-[38ch]" />
             </div>
           )}
-          {!loading && !error && selected && <pre className="markdown">{body}</pre>}
+          {!loading && !error && selected && <Markdown text={body} />}
           {!loading && !error && !selected && <div className="text-sm text-muted-foreground">Select a playbook to read it.</div>}
         </div>
       </div>

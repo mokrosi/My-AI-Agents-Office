@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BrainSummary } from '../../shared/types.ts';
 import { api } from '../api.ts';
+import Markdown from './Markdown.tsx';
 import { Alert, AlertDescription, AlertTitle } from './reui/alert.tsx';
 import { Badge } from './reui/badge.tsx';
 import { Button } from './ui/button.tsx';
@@ -55,6 +56,20 @@ export default function BrainPanel({ brain }: Props) {
   }, [selected, attempt]);
 
   const note = brain.notes.find((n) => n.id === selected);
+  const titleOf = (id: string): string => brain.notes.find((n) => n.id === id)?.title ?? id;
+  const resolveWiki = (target: string): string | null => {
+    const want = target.trim().toLowerCase();
+    if (!want) return null;
+    const match = brain.notes.find((n) => {
+      const id = n.id.toLowerCase();
+      const base = id.split('/').pop() ?? id;
+      return id === want || base === want || n.title.toLowerCase() === want;
+    });
+    return match?.id ?? null;
+  };
+  const backlinks = selected ? [...new Set(brain.links.filter((l) => l.target === selected).map((l) => l.source))] : [];
+  const linkChip =
+    'chip transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
   return (
     <div className="flex flex-col gap-4">
       {brain.problems.length > 0 && (
@@ -99,6 +114,30 @@ export default function BrainPanel({ brain }: Props) {
             </Alert>
           )}
           {note && <div className="mb-2 font-mono text-xs text-muted-foreground">{note.path}</div>}
+          {note && (note.links.length > 0 || backlinks.length > 0) && (
+            <div className="mb-3 flex flex-col gap-1.5 border-b border-border pb-3 text-xs text-muted-foreground">
+              {note.links.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>Links to</span>
+                  {note.links.map((id) => (
+                    <button key={id} type="button" className={linkChip} title={id} onClick={() => setSelected(id)}>
+                      {titleOf(id)}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {backlinks.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>Referenced by</span>
+                  {backlinks.map((id) => (
+                    <button key={id} type="button" className={linkChip} title={id} onClick={() => setSelected(id)}>
+                      {titleOf(id)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {loading && (
             <div className="flex flex-col gap-2.5" aria-hidden="true">
               <Skeleton className="h-4 w-44" />
@@ -107,7 +146,7 @@ export default function BrainPanel({ brain }: Props) {
               <Skeleton className="h-3.5 w-full max-w-[36ch]" />
             </div>
           )}
-          {!loading && !error && note && <pre className="markdown">{text}</pre>}
+          {!loading && !error && note && <Markdown text={text} resolveWiki={resolveWiki} onWikiLink={setSelected} />}
           {!loading && !error && !note && <div className="text-sm text-muted-foreground">Select a note to read it.</div>}
         </div>
       </div>

@@ -141,6 +141,10 @@ brain notes and projects, and every view SHALL be reachable from the sidebar nav
   the request fails
 - **AND** if the selected item disappears from an updated list, the panel falls back to an
   available item
+- **AND** brain notes and skill playbooks render headings, lists, emphasis, inline code, code
+  blocks and safe links as formatted text instead of raw markdown
+- **AND** wiki links in a note navigate to the matching note when one exists, unresolved targets
+  stay visible as plain chips, and the open note lists clickable outgoing and incoming links
 
 #### Scenario: Providers panel and seat links
 
